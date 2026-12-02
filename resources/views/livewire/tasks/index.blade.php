@@ -1,0 +1,282 @@
+<?php
+
+use App\Enums\TaskPriority;
+use App\Enums\TaskStatus;
+use App\Models\Client;
+use App\Models\Project;
+use App\Models\Task;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\On;
+use Livewire\Attributes\Url;
+use Livewire\Volt\Component;
+use Livewire\WithPagination;
+
+new #[Layout('layouts.app')] class extends Component
+{
+    use WithPagination;
+
+    #[Url(as: 'q', except: '')]
+    public string $search = '';
+
+    #[Url(as: 'cliente', except: '')]
+    public string $client = '';
+
+    #[Url(as: 'proyecto', except: '')]
+    public string $project = '';
+
+    #[Url(as: 'asignado', except: '')]
+    public string $assignee = '';
+
+    #[Url(as: 'estado', except: 'abiertas')]
+    public string $status = 'abiertas';
+
+    #[Url(as: 'prioridad', except: '')]
+    public string $priority = '';
+
+    #[Url(as: 'vencidas', except: false)]
+    public bool $overdueOnly = false;
+
+    public function updated(string $property): void
+    {
+        if ($property === 'client') {
+            $this->project = '';
+        }
+
+        $this->resetPage();
+    }
+
+    /**
+     * @return Collection<int, Client>
+     */
+    #[Computed]
+    public function clients(): Collection
+    {
+        return Client::orderBy('name')->get();
+    }
+
+    /**
+     * @return Collection<int, Project>
+     */
+    #[Computed]
+    public function projects(): Collection
+    {
+        return Project::when($this->client !== '', fn ($query) => $query->where('client_id', $this->client))
+            ->orderBy('name')->get();
+    }
+
+    /**
+     * @return Collection<int, User>
+     */
+    #[Computed]
+    public function users(): Collection
+    {
+        return User::orderBy('name')->get();
+    }
+
+    private function query(): Builder
+    {
+        return Task::query()
+            ->when($this->search !== '', fn ($query) => $query->where('tasks.title', 'like', "%{$this->search}%"))
+            ->when($this->client !== '', fn ($query) => $query->whereHas('project', fn ($query) => $query->where('client_id', $this->client)))
+            ->when($this->project !== '', fn ($query) => $query->where('tasks.project_id', $this->project))
+            ->when($this->assignee === 'yo', fn ($query) => $query->where('tasks.assignee_id', auth()->id()))
+            ->when($this->assignee === 'nadie', fn ($query) => $query->whereNull('tasks.assignee_id'))
+            ->when(ctype_digit($this->assignee), fn ($query) => $query->where('tasks.assignee_id', (int) $this->assignee))
+            ->when($this->status === 'abiertas', fn ($query) => $query->open())
+            ->when(TaskStatus::tryFrom($this->status), fn ($query, TaskStatus $status) => $query->where('tasks.status', $status))
+            ->when($this->priority !== '', fn ($query) => $query->where('tasks.priority', $this->priority))
+            ->when($this->overdueOnly, fn ($query) => $query->overdue());
+    }
+
+    #[Computed]
+    public function tasks(): LengthAwarePaginator
+    {
+        return $this->query()
+            ->with(['project.client', 'assignee'])
+            // Vencidas y con fecha primero, luego por prioridad.
+            ->orderByRaw('CASE WHEN tasks.due_on IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('tasks.due_on')
+            ->orderByRaw("CASE tasks.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END")
+            ->orderBy('tasks.id')
+            ->paginate(25);
+    }
+
+    /**
+     * @return array{open: int, overdue: int, unassigned: int}
+     */
+    #[Computed]
+    public function summary(): array
+    {
+        return [
+            'open' => Task::open()->count(),
+            'overdue' => Task::overdue()->count(),
+            'unassigned' => Task::open()->whereNull('assignee_id')->count(),
+        ];
+    }
+
+    public function complete(int $id): void
+    {
+        $this->authorize('tasks.manage');
+
+        $task = Task::findOrFail($id);
+        $task->update(['status' => TaskStatus::Done]);
+
+        unset($this->tasks, $this->summary);
+        $this->dispatch('toast', message: "{$task->key()} marcada como hecha.");
+    }
+
+    public function clearFilters(): void
+    {
+        $this->reset(['search', 'client', 'project', 'assignee', 'priority', 'overdueOnly']);
+        $this->status = 'abiertas';
+        $this->resetPage();
+    }
+
+    #[On('task-created')]
+    public function refreshList(): void
+    {
+        unset($this->tasks, $this->summary);
+    }
+}; ?>
+
+<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="eyebrow">Trabajo</p>
+            <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{{ $assignee === 'yo' ? 'Mis tareas' : 'Pendientes' }}</h2>
+            <p class="text-sm text-muted">
+                {{ $this->summary['open'] }} abiertas ·
+                <button wire:click="$set('overdueOnly', true)" class="font-semibold text-red-600 hover:underline dark:text-red-400">{{ $this->summary['overdue'] }} vencidas</button> ·
+                <button wire:click="$set('assignee', 'nadie')" class="hover:underline">{{ $this->summary['unassigned'] }} sin asignar</button>
+            </p>
+        </div>
+        @can('tasks.manage')
+            <button wire:click="$dispatch('open-task-create')" class="btn-primary">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                Nueva tarea
+            </button>
+        @endcan
+    </div>
+
+    {{-- Filtros --}}
+    <div class="card mb-4 flex flex-wrap items-center gap-2 p-3">
+        <input type="search" wire:model.live.debounce.300ms="search" placeholder="Buscar…" class="input w-48">
+        <select wire:model.live="client" class="select w-44">
+            <option value="">Todos los clientes</option>
+            @foreach ($this->clients as $clientOption)
+                <option value="{{ $clientOption->id }}">{{ $clientOption->name }}</option>
+            @endforeach
+        </select>
+        <select wire:model.live="project" class="select w-44">
+            <option value="">Todos los proyectos</option>
+            @foreach ($this->projects as $projectOption)
+                <option value="{{ $projectOption->id }}">{{ $projectOption->key }} · {{ $projectOption->name }}</option>
+            @endforeach
+        </select>
+        <select wire:model.live="assignee" class="select w-40">
+            <option value="">Cualquiera</option>
+            <option value="yo">Yo</option>
+            <option value="nadie">Sin asignar</option>
+            @foreach ($this->users as $user)
+                <option value="{{ $user->id }}">{{ $user->name }}</option>
+            @endforeach
+        </select>
+        <select wire:model.live="status" class="select w-36">
+            <option value="abiertas">Abiertas</option>
+            @foreach (TaskStatus::cases() as $case)
+                <option value="{{ $case->value }}">{{ $case->label() }}</option>
+            @endforeach
+            <option value="todas">Todas</option>
+        </select>
+        <select wire:model.live="priority" class="select w-32">
+            <option value="">Prioridad</option>
+            @foreach (TaskPriority::cases() as $case)
+                <option value="{{ $case->value }}">{{ $case->label() }}</option>
+            @endforeach
+        </select>
+        <label class="inline-flex items-center gap-2 px-2 text-sm text-slate-700 dark:text-slate-300">
+            <input type="checkbox" wire:model.live="overdueOnly" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500">
+            Solo vencidas
+        </label>
+        <button wire:click="clearFilters" class="btn-ghost btn-sm ml-auto">Limpiar filtros</button>
+    </div>
+
+    <div class="card overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
+            <thead class="surface-muted">
+                <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <th class="w-10 px-4 py-3"></th>
+                    <th class="px-4 py-3">Tarea</th>
+                    <th class="px-4 py-3">Cliente / proyecto</th>
+                    <th class="px-4 py-3">Estado</th>
+                    <th class="px-4 py-3">Prioridad</th>
+                    <th class="px-4 py-3">Responsable</th>
+                    <th class="px-4 py-3">Fecha límite</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                @forelse ($this->tasks as $task)
+                    <tr wire:key="task-{{ $task->id }}" class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td class="px-4 py-3">
+                            @if ($task->status !== TaskStatus::Done && auth()->user()->can('tasks.manage'))
+                                <button wire:click="complete({{ $task->id }})" title="Marcar como hecha"
+                                        class="grid h-5 w-5 place-items-center rounded-full border-2 border-slate-300 text-transparent transition hover:border-emerald-500 hover:text-emerald-500 dark:border-slate-600">
+                                    <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </button>
+                            @elseif ($task->status === TaskStatus::Done)
+                                <span class="grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white">
+                                    <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                </span>
+                            @endif
+                        </td>
+                        <td class="px-4 py-3">
+                            <a href="{{ route('tasks.show', $task) }}" wire:navigate class="font-medium text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">{{ $task->title }}</a>
+                            <p class="text-xs text-muted">{{ $task->key() }} · <span class="{{ $task->type->color() }}">{{ $task->type->label() }}</span></p>
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="flex items-center gap-2">
+                                <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ $task->project->color }}"></span>
+                                <div class="min-w-0">
+                                    <p class="truncate text-slate-800 dark:text-slate-200">{{ $task->project->client->name }}</p>
+                                    <a href="{{ route('projects.show', $task->project) }}" wire:navigate class="truncate text-xs text-muted hover:underline">{{ $task->project->name }}</a>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="px-4 py-3"><span class="{{ $task->status->badge() }}">{{ $task->status->label() }}</span></td>
+                        <td class="px-4 py-3"><span class="{{ $task->priority->badge() }}">{{ $task->priority->label() }}</span></td>
+                        <td class="px-4 py-3">
+                            @if ($task->assignee)
+                                <span class="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                                    <span class="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-[10px] font-semibold text-white">{{ $task->assignee->initials() }}</span>
+                                    {{ $task->assignee->name }}
+                                </span>
+                            @else
+                                <span class="text-muted">Sin asignar</span>
+                            @endif
+                        </td>
+                        <td class="whitespace-nowrap px-4 py-3">
+                            @if ($task->due_on)
+                                <span class="{{ $task->isOverdue() ? 'font-semibold text-red-600 dark:text-red-400' : ($task->due_on->isToday() ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400') }}">
+                                    {{ $task->due_on->isToday() ? 'Hoy' : $task->due_on->translatedFormat('d M Y') }}
+                                </span>
+                            @else
+                                <span class="text-muted">—</span>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7" class="px-4 py-12 text-center text-muted">No hay tareas con estos filtros. 🎉</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+
+    <div class="mt-4">{{ $this->tasks->links() }}</div>
+
+    <livewire:tasks.create />
+</div>

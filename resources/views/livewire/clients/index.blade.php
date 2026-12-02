@@ -1,0 +1,228 @@
+<?php
+
+use App\Enums\TaskStatus;
+use App\Models\Client;
+use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
+use Livewire\Volt\Component;
+
+new #[Layout('layouts.app')] class extends Component
+{
+    #[Url(as: 'q', except: '')]
+    public string $search = '';
+
+    public bool $showForm = false;
+
+    public ?int $editingId = null;
+
+    public string $name = '';
+
+    public string $contact_name = '';
+
+    public string $email = '';
+
+    public string $phone = '';
+
+    public string $notes = '';
+
+    public string $color = '#4f46e5';
+
+    /**
+     * @return Collection<int, Client>
+     */
+    #[Computed]
+    public function clients(): Collection
+    {
+        return Client::query()
+            ->when($this->search !== '', fn ($query) => $query->where('name', 'like', "%{$this->search}%"))
+            ->withCount([
+                'projects',
+                'tasks as open_tasks_count' => fn ($query) => $query->whereIn('tasks.status', TaskStatus::openValues()),
+                'tasks as overdue_tasks_count' => fn ($query) => $query->whereIn('tasks.status', TaskStatus::openValues())
+                    ->whereNotNull('tasks.due_on')->whereDate('tasks.due_on', '<', today()),
+            ])
+            ->orderByDesc('active')
+            ->orderBy('name')
+            ->get();
+    }
+
+    public function create(): void
+    {
+        $this->resetForm();
+        $this->showForm = true;
+    }
+
+    public function edit(int $id): void
+    {
+        $client = Client::findOrFail($id);
+
+        $this->editingId = $client->id;
+        $this->name = $client->name;
+        $this->contact_name = (string) $client->contact_name;
+        $this->email = (string) $client->email;
+        $this->phone = (string) $client->phone;
+        $this->notes = (string) $client->notes;
+        $this->color = $client->color;
+        $this->showForm = true;
+    }
+
+    public function cancel(): void
+    {
+        $this->resetForm();
+    }
+
+    public function save(): void
+    {
+        $this->authorize('clients.manage');
+
+        $data = $this->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'contact_name' => ['nullable', 'string', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+            'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ]);
+
+        $data = array_map(fn ($value) => $value === '' ? null : $value, $data);
+
+        if ($this->editingId) {
+            Client::findOrFail($this->editingId)->update($data);
+            session()->flash('status', 'Cliente actualizado.');
+        } else {
+            Client::create($data);
+            session()->flash('status', 'Cliente creado.');
+        }
+
+        $this->resetForm();
+    }
+
+    public function toggle(int $id): void
+    {
+        $this->authorize('clients.manage');
+
+        $client = Client::findOrFail($id);
+        $client->update(['active' => ! $client->active]);
+    }
+
+    private function resetForm(): void
+    {
+        $this->reset(['showForm', 'editingId', 'name', 'contact_name', 'email', 'phone', 'notes']);
+        $this->color = '#4f46e5';
+        $this->resetErrorBag();
+    }
+}; ?>
+
+<div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="eyebrow">Cartera</p>
+            <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Clientes</h2>
+            <p class="text-sm text-muted">Cada cliente agrupa sus proyectos y pendientes.</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <input type="search" wire:model.live.debounce.300ms="search" placeholder="Buscar cliente…" class="input w-56">
+            @can('clients.manage')
+                <button wire:click="create" class="btn-primary">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    Nuevo cliente
+                </button>
+            @endcan
+        </div>
+    </div>
+
+    @if (session('status'))
+        <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">{{ session('status') }}</div>
+    @endif
+
+    @if ($showForm)
+        <form wire:submit="save" class="card mb-6 space-y-4 p-6">
+            <h3 class="font-semibold text-slate-800 dark:text-slate-100">{{ $editingId ? 'Editar cliente' : 'Nuevo cliente' }}</h3>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                <div class="sm:col-span-5">
+                    <label class="label">Nombre</label>
+                    <input type="text" wire:model="name" class="input" autofocus>
+                    @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="label">Color</label>
+                    <input type="color" wire:model="color" class="h-10 w-full rounded border-slate-300 dark:border-slate-700">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="label">Contacto</label>
+                    <input type="text" wire:model="contact_name" class="input">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="label">Correo</label>
+                    <input type="email" wire:model="email" class="input">
+                    @error('email') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="label">Teléfono</label>
+                    <input type="text" wire:model="phone" class="input">
+                </div>
+                <div class="sm:col-span-6">
+                    <label class="label">Notas</label>
+                    <textarea wire:model="notes" rows="2" class="textarea"></textarea>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="btn-primary">{{ $editingId ? 'Guardar' : 'Crear cliente' }}</button>
+                <button type="button" wire:click="cancel" class="btn-ghost">Cancelar</button>
+            </div>
+        </form>
+    @endif
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        @forelse ($this->clients as $client)
+            <div wire:key="client-{{ $client->id }}" class="card flex flex-col p-5 transition hover:shadow-card-hover {{ $client->active ? '' : 'opacity-60' }}">
+                <div class="flex items-start gap-3">
+                    <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-sm font-bold text-white" style="background: {{ $client->color }}">{{ $client->initials() }}</span>
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate font-semibold text-slate-900 dark:text-slate-100">{{ $client->name }}</p>
+                        <p class="truncate text-xs text-muted">{{ $client->contact_name ?: 'Sin contacto' }}{{ $client->email ? ' · '.$client->email : '' }}</p>
+                        @unless ($client->active)
+                            <span class="badge-neutral mt-1">Inactivo</span>
+                        @endunless
+                    </div>
+                    @can('clients.manage')
+                        <div class="flex shrink-0 gap-0.5">
+                            <button wire:click="edit({{ $client->id }})" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" title="Editar">
+                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.2 5.2l3.6 3.6M4 20l4.5-1 10.3-10.3a2.5 2.5 0 00-3.5-3.5L5 15.5 4 20z"/></svg>
+                            </button>
+                            <button wire:click="toggle({{ $client->id }})" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" title="{{ $client->active ? 'Desactivar' : 'Activar' }}">
+                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $client->active ? 'M18.4 18.4A9 9 0 015.6 5.6m12.8 12.8A9 9 0 005.6 5.6m12.8 12.8L5.6 5.6' : 'M5 13l4 4L19 7' }}"/></svg>
+                            </button>
+                        </div>
+                    @endcan
+                </div>
+
+                <div class="mt-4 grid grid-cols-3 gap-2 text-center">
+                    <div class="rounded-lg surface-muted py-2">
+                        <p class="text-lg font-bold text-slate-900 dark:text-white">{{ $client->projects_count }}</p>
+                        <p class="text-[11px] text-muted">proyectos</p>
+                    </div>
+                    <div class="rounded-lg surface-muted py-2">
+                        <p class="text-lg font-bold text-slate-900 dark:text-white">{{ $client->open_tasks_count }}</p>
+                        <p class="text-[11px] text-muted">pendientes</p>
+                    </div>
+                    <div class="rounded-lg surface-muted py-2">
+                        <p class="text-lg font-bold {{ $client->overdue_tasks_count ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white' }}">{{ $client->overdue_tasks_count }}</p>
+                        <p class="text-[11px] text-muted">vencidas</p>
+                    </div>
+                </div>
+
+                <div class="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <a href="{{ route('projects.index', ['cliente' => $client->id]) }}" wire:navigate class="btn-secondary btn-sm">Ver proyectos</a>
+                    <a href="{{ route('tasks.index', ['cliente' => $client->id]) }}" wire:navigate class="btn-ghost btn-sm">Ver pendientes</a>
+                </div>
+            </div>
+        @empty
+            <div class="card col-span-full p-12 text-center">
+                <p class="text-sm text-muted">{{ $search ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay clientes. Crea el primero con «Nuevo cliente».' }}</p>
+            </div>
+        @endforelse
+    </div>
+</div>
