@@ -18,7 +18,7 @@ new #[Layout('layouts.app')] class extends Component
     public function kpis(): array
     {
         return [
-            ['label' => 'Pendientes', 'value' => Task::open()->count(), 'tone' => 'text-slate-900 dark:text-white', 'url' => route('tasks.index')],
+            ['label' => 'Tareas abiertas', 'value' => Task::open()->count(), 'tone' => 'text-slate-900 dark:text-white', 'url' => route('tasks.index')],
             ['label' => 'Vencidas', 'value' => Task::overdue()->count(), 'tone' => 'text-red-600 dark:text-red-400', 'url' => route('tasks.index', ['vencidas' => 1])],
             ['label' => 'Mías abiertas', 'value' => Task::open()->where('assignee_id', auth()->id())->count(), 'tone' => 'text-brand-700 dark:text-brand-300', 'url' => route('tasks.index', ['asignado' => 'yo'])],
             ['label' => 'Hechas esta semana', 'value' => Task::where('status', TaskStatus::Done)->where('completed_at', '>=', now()->startOfWeek())->count(), 'tone' => 'text-emerald-600 dark:text-emerald-400', 'url' => route('tasks.index', ['estado' => 'done'])],
@@ -82,6 +82,41 @@ new #[Layout('layouts.app')] class extends Component
         <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Hola, {{ Str::before(auth()->user()->name, ' ') }}</h2>
         <p class="text-sm text-muted">Así van los proyectos de tu equipo.</p>
     </div>
+
+    {{-- Guía rápida: cómo se trabaja en el sistema (se puede ocultar) --}}
+    @can('projects.manage')
+        @php($steps = [
+            ['Tipos de proyecto', 'Define cada servicio y sus etapas (ej. Página web: cotización → diseño → entrega).', route('settings.project-types'), \App\Models\ProjectTemplate::exists()],
+            ['Empresa', 'Da de alta al cliente con sus contactos.', route('clients.index'), \App\Models\Client::exists()],
+            ['Proyecto', 'En la ficha de la empresa, «Nuevo proyecto» y elige el tipo: las etapas se cargan solas.', route('projects.index'), \App\Models\Project::whereNotNull('project_template_id')->exists()],
+            ['Asigna', 'En el proyecto, pon responsable a cada etapa. Le llega un aviso.', route('projects.index'), \App\Models\Task::whereNotNull('assignee_id')->exists()],
+            ['Palomita', 'Al terminar una etapa, márcala: avanza la barra y se avisa a quien sigue.', route('projects.index'), \App\Models\Task::where('status', TaskStatus::Done)->exists()],
+        ])
+        <div x-data="{ hidden: localStorage.getItem('guide-hidden') === '1' }" x-show="!hidden" x-cloak class="card mb-6 p-5">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h3 class="font-semibold text-slate-900 dark:text-white">Cómo funciona</h3>
+                    <p class="text-sm text-muted">Cinco pasos, de la empresa a la etapa terminada.</p>
+                </div>
+                <button @click="hidden = true; localStorage.setItem('guide-hidden', '1')" class="btn-ghost btn-sm">Ocultar</button>
+            </div>
+            <ol class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                @foreach ($steps as [$title, $text, $url, $done])
+                    <li>
+                        <a href="{{ $url }}" wire:navigate class="flex h-full gap-3 rounded-xl border p-3 transition hover:border-brand-400 {{ $done ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20' : 'border-slate-200 dark:border-slate-700' }}">
+                            <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold {{ $done ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' }}">
+                                @if ($done) ✓ @else {{ $loop->iteration }} @endif
+                            </span>
+                            <span>
+                                <span class="block text-sm font-semibold text-slate-900 dark:text-white">{{ $title }}</span>
+                                <span class="mt-0.5 block text-xs text-muted">{{ $text }}</span>
+                            </span>
+                        </a>
+                    </li>
+                @endforeach
+            </ol>
+        </div>
+    @endcan
 
     <div class="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         @foreach ($this->kpis as $kpi)

@@ -35,9 +35,8 @@ Route::middleware(['auth'])->group(function () {
     Volt::route('empresas', 'clients.index')->name('clients.index');
     Volt::route('empresas/{client}', 'clients.show')->name('clients.show');
 
-    Volt::route('usuarios', 'users.index')
-        ->middleware('permission:users.manage')
-        ->name('users.index');
+    Volt::route('colaboradores', 'users.index')->name('users.index');
+    Route::redirect('usuarios', 'colaboradores');
 
     Volt::route('configuracion/tipos-de-proyecto', 'settings.project-types')
         ->middleware('permission:projects.manage')

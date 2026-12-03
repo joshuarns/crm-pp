@@ -226,7 +226,7 @@ new #[Layout('layouts.app')] class extends Component
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
             <p class="eyebrow">Trabajo</p>
-            <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{{ $assignee === 'yo' ? 'Mis tareas' : 'Pendientes' }}</h2>
+            <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{{ $assignee === 'yo' ? 'Mis tareas' : 'Todas las tareas' }}</h2>
             <p class="text-sm text-muted">
                 {{ $this->summary['open'] }} abiertas ·
                 <button wire:click="$set('overdueOnly', true)" class="font-semibold text-red-600 hover:underline dark:text-red-400">{{ $this->summary['overdue'] }} vencidas</button> ·
