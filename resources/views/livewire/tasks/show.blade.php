@@ -4,15 +4,22 @@ use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
 use App\Models\Task;
+use App\Models\TaskAttachment;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
+use Livewire\WithFileUploads;
 
 new #[Layout('layouts.app')] class extends Component
 {
+    use WithFileUploads;
+
+    /** Tamaño máximo por archivo adjunto, en KB (20 MB). */
+    public const MAX_ATTACHMENT_KB = 20480;
+
     public Task $task;
 
     public bool $editing = false;
@@ -34,6 +41,11 @@ new #[Layout('layouts.app')] class extends Component
     public string $comment = '';
 
     public bool $confirmingDelete = false;
+
+    public string $newSubtask = '';
+
+    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    public array $uploads = [];
 
     public function mount(Task $task): void
     {
@@ -67,6 +79,127 @@ new #[Layout('layouts.app')] class extends Component
         ]);
 
         return $comments->concat($events)->sortBy([['at', 'asc'], ['id', 'asc']])->values();
+    }
+
+    /**
+     * @return Collection<int, \App\Models\TaskSubtask>
+     */
+    #[Computed]
+    public function subtasks(): Collection
+    {
+        return $this->task->subtasks()->get();
+    }
+
+    /**
+     * @return Collection<int, TaskAttachment>
+     */
+    #[Computed]
+    public function attachments(): Collection
+    {
+        return $this->task->attachments()->with('user')->get();
+    }
+
+    // --- Subtareas ---
+
+    public function addSubtask(): void
+    {
+        $this->authorize('tasks.manage');
+
+        $this->validate(['newSubtask' => ['required', 'string', 'max:255']], [], ['newSubtask' => 'subtarea']);
+
+        $this->task->subtasks()->create(['title' => trim($this->newSubtask)]);
+
+        $this->newSubtask = '';
+        unset($this->subtasks);
+    }
+
+    public function toggleSubtask(int $id): void
+    {
+        $this->authorize('tasks.manage');
+
+        $subtask = $this->task->subtasks()->findOrFail($id);
+        $subtask->update(['done' => ! $subtask->done]);
+
+        if ($subtask->done) {
+            $this->task->logEvent("completó la subtarea «{$subtask->title}»");
+            unset($this->timeline);
+        }
+
+        unset($this->subtasks);
+    }
+
+    public function renameSubtask(int $id, string $title): void
+    {
+        $this->authorize('tasks.manage');
+
+        $title = trim($title);
+        if ($title === '' || mb_strlen($title) > 255) {
+            return;
+        }
+
+        $this->task->subtasks()->findOrFail($id)->update(['title' => $title]);
+        unset($this->subtasks);
+    }
+
+    public function deleteSubtask(int $id): void
+    {
+        $this->authorize('tasks.manage');
+
+        $this->task->subtasks()->findOrFail($id)->delete();
+        unset($this->subtasks);
+    }
+
+    // --- Adjuntos ---
+
+    /**
+     * Se suben en cuanto el usuario elige los archivos.
+     */
+    public function updatedUploads(): void
+    {
+        $this->authorize('tasks.manage');
+
+        $this->validate([
+            'uploads' => ['array', 'max:10'],
+            'uploads.*' => ['file', 'max:'.self::MAX_ATTACHMENT_KB],
+        ], [
+            'uploads.max' => 'Sube como máximo 10 archivos a la vez.',
+            'uploads.*.max' => 'Cada archivo puede pesar como máximo 20 MB.',
+        ]);
+
+        $names = [];
+        foreach ($this->uploads as $file) {
+            $name = mb_substr($file->getClientOriginalName(), 0, 255);
+            $path = $file->store(TaskAttachment::directoryFor($this->task->id), 'local');
+
+            $this->task->attachments()->create([
+                'user_id' => auth()->id(),
+                'name' => $name,
+                'path' => $path,
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+            ]);
+
+            $names[] = "«{$name}»";
+        }
+
+        $this->uploads = [];
+
+        if ($names) {
+            $this->task->logEvent('adjuntó '.implode(', ', $names));
+            unset($this->attachments, $this->timeline);
+            $this->dispatch('toast', message: count($names) === 1 ? 'Archivo adjuntado.' : count($names).' archivos adjuntados.');
+        }
+    }
+
+    public function deleteAttachment(int $id): void
+    {
+        $attachment = $this->task->attachments()->findOrFail($id);
+        abort_unless($attachment->user_id === auth()->id() || auth()->user()->can('tasks.delete'), 403);
+
+        $attachment->delete();
+        $this->task->logEvent("eliminó el adjunto «{$attachment->name}»");
+
+        unset($this->attachments, $this->timeline);
     }
 
     /**
@@ -208,6 +341,133 @@ new #[Layout('layouts.app')] class extends Component
                 @endif
             </div>
 
+            {{-- Subtareas --}}
+            @php($subtasks = $this->subtasks)
+            @php($doneCount = $subtasks->where('done', true)->count())
+            @php($canManage = auth()->user()->can('tasks.manage'))
+            <div class="card p-6">
+                <div class="flex items-center justify-between gap-3">
+                    <h3 class="font-semibold text-slate-800 dark:text-slate-100">Subtareas</h3>
+                    @if ($subtasks->isNotEmpty())
+                        <span class="text-xs font-semibold {{ $doneCount === $subtasks->count() ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted' }}">{{ $doneCount }}/{{ $subtasks->count() }}</span>
+                    @endif
+                </div>
+
+                @if ($subtasks->isNotEmpty())
+                    <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div class="h-full rounded-full bg-emerald-500 transition-all" style="width: {{ round($doneCount / $subtasks->count() * 100) }}%"></div>
+                    </div>
+                @endif
+
+                <ul class="mt-3 space-y-0.5">
+                    @foreach ($subtasks as $subtask)
+                        <li wire:key="subtask-{{ $subtask->id }}"
+                            x-data="{ editing: false, title: @js($subtask->title) }"
+                            class="group flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                            <input type="checkbox" @checked($subtask->done) @disabled(! $canManage)
+                                   wire:click="toggleSubtask({{ $subtask->id }})"
+                                   class="h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600">
+                            <span x-show="!editing" @if ($canManage) @dblclick="editing = true; $nextTick(() => $refs.input.focus())" @endif
+                                  class="min-w-0 flex-1 text-sm {{ $subtask->done ? 'text-muted line-through' : 'text-slate-700 dark:text-slate-200' }}">{{ $subtask->title }}</span>
+                            @if ($canManage)
+                                <input x-show="editing" x-cloak x-ref="input" x-model="title" maxlength="255"
+                                       @keydown.enter.prevent="editing = false; $wire.renameSubtask({{ $subtask->id }}, title)"
+                                       @keydown.escape="editing = false; title = @js($subtask->title)"
+                                       @blur="if (editing) { editing = false; $wire.renameSubtask({{ $subtask->id }}, title) }"
+                                       class="input min-w-0 flex-1 py-1 text-sm">
+                                <span class="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100">
+                                    <button type="button" @click="editing = true; $nextTick(() => $refs.input.focus())" class="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" title="Renombrar">
+                                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.2 5.2l3.6 3.6M4 20l4.5-1 10.3-10.3a2.5 2.5 0 00-3.5-3.5L5 15.5 4 20z"/></svg>
+                                    </button>
+                                    <button type="button" wire:click="deleteSubtask({{ $subtask->id }})" class="rounded p-1 text-slate-400 hover:text-red-600" title="Eliminar">
+                                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+
+                @if ($subtasks->isEmpty() && ! $canManage)
+                    <p class="mt-2 text-sm text-muted">Sin subtareas.</p>
+                @endif
+
+                @if ($canManage)
+                    <form wire:submit="addSubtask" class="mt-2 flex gap-2">
+                        <input type="text" wire:model="newSubtask" maxlength="255" placeholder="Agregar subtarea… (Enter)" class="input flex-1 text-sm">
+                        <button type="submit" class="btn-secondary btn-sm">Agregar</button>
+                    </form>
+                    @error('newSubtask') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                @endif
+            </div>
+
+            {{-- Adjuntos --}}
+            @php($attachments = $this->attachments)
+            <div class="card p-6"
+                 x-data="{ over: false }"
+                 @if ($canManage)
+                     @dragover.prevent="over = true" @dragleave.prevent="over = false"
+                     @drop.prevent="over = false; $refs.files.files = $event.dataTransfer.files; $refs.files.dispatchEvent(new Event('change'))"
+                 @endif
+                 :class="over ? 'ring-2 ring-brand-500' : ''">
+                <div class="flex items-center justify-between gap-3">
+                    <h3 class="font-semibold text-slate-800 dark:text-slate-100">
+                        Adjuntos
+                        @if ($attachments->isNotEmpty())
+                            <span class="ml-1 text-xs font-semibold text-muted">{{ $attachments->count() }}</span>
+                        @endif
+                    </h3>
+                    @if ($canManage)
+                        <label class="btn-secondary btn-sm cursor-pointer">
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21.4 11.1l-9.2 9.2a6 6 0 01-8.5-8.5l9.2-9.2a4 4 0 015.7 5.7l-9.2 9.2a2 2 0 01-2.8-2.8l8.5-8.5"/></svg>
+                            Adjuntar
+                            <input type="file" x-ref="files" wire:model="uploads" multiple class="hidden">
+                        </label>
+                    @endif
+                </div>
+
+                <div wire:loading wire:target="uploads" class="mt-3 text-sm text-muted">Subiendo archivos…</div>
+                @error('uploads') <p class="mt-2 text-xs text-red-600">{{ $message }}</p> @enderror
+                @error('uploads.*') <p class="mt-2 text-xs text-red-600">{{ $message }}</p> @enderror
+
+                @if ($attachments->isNotEmpty())
+                    <ul class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        @foreach ($attachments as $attachment)
+                            <li wire:key="attachment-{{ $attachment->id }}" class="group flex items-center gap-3 rounded-xl border border-slate-200 p-2.5 dark:border-slate-700">
+                                <a href="{{ $attachment->url() }}" target="_blank" rel="noopener" class="shrink-0">
+                                    @if ($attachment->isImage())
+                                        <img src="{{ $attachment->url() }}" alt="" loading="lazy" class="h-12 w-12 rounded-lg object-cover">
+                                    @else
+                                        <span class="grid h-12 w-12 place-items-center rounded-lg surface-muted text-[10px] font-bold text-slate-500 dark:text-slate-400">{{ Str::limit($attachment->extension(), 4, '') }}</span>
+                                    @endif
+                                </a>
+                                <div class="min-w-0 flex-1">
+                                    <a href="{{ $attachment->url() }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-slate-800 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300" title="{{ $attachment->name }}">{{ $attachment->name }}</a>
+                                    <p class="truncate text-xs text-muted">{{ $attachment->humanSize() }} · {{ $attachment->user?->name ?? 'Usuario eliminado' }} · {{ $attachment->created_at->diffForHumans() }}</p>
+                                </div>
+                                <div class="flex shrink-0 gap-0.5">
+                                    <a href="{{ $attachment->url(download: true) }}" class="rounded p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" title="Descargar">
+                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"/></svg>
+                                    </a>
+                                    @if ($attachment->user_id === auth()->id() || auth()->user()->can('tasks.delete'))
+                                        <button type="button" wire:click="deleteAttachment({{ $attachment->id }})" wire:confirm="¿Eliminar «{{ $attachment->name }}»? No se puede deshacer."
+                                                class="rounded p-1.5 text-slate-400 hover:text-red-600" title="Eliminar">
+                                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-7 0v12a1 1 0 001 1h6a1 1 0 001-1V7"/></svg>
+                                        </button>
+                                    @endif
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                @elseif ($canManage)
+                    <p class="mt-3 rounded-lg border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-muted dark:border-slate-700">
+                        Arrastra archivos aquí o usa «Adjuntar». Máximo 20 MB por archivo.
+                    </p>
+                @else
+                    <p class="mt-2 text-sm text-muted">Sin adjuntos.</p>
+                @endif
+            </div>
+
             <div class="card p-6">
                 <h3 class="font-semibold text-slate-800 dark:text-slate-100">Actividad</h3>
 
@@ -322,7 +582,7 @@ new #[Layout('layouts.app')] class extends Component
             @can('tasks.delete')
                 <div class="card p-5">
                     @if ($confirmingDelete)
-                        <p class="text-sm text-slate-700 dark:text-slate-300">¿Eliminar <strong>{{ $task->key() }}</strong> con sus comentarios? No se puede deshacer.</p>
+                        <p class="text-sm text-slate-700 dark:text-slate-300">¿Eliminar <strong>{{ $task->key() }}</strong> con sus comentarios, subtareas y adjuntos? No se puede deshacer.</p>
                         <div class="mt-3 flex gap-2">
                             <button wire:click="delete" class="btn-danger btn-sm">Sí, eliminar</button>
                             <button wire:click="$set('confirmingDelete', false)" class="btn-ghost btn-sm">Cancelar</button>

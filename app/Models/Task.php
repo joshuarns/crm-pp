@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Tarea de un proyecto. Al crearla recibe un consecutivo por proyecto y
@@ -61,6 +62,11 @@ class Task extends Model
             if ($status === TaskStatus::Done) {
                 $task->completed_at ??= now();
             }
+        });
+
+        // Los adjuntos se borran en cascada en la BD; aquí se borran sus archivos.
+        static::deleting(function (Task $task) {
+            Storage::disk('local')->deleteDirectory(TaskAttachment::directoryFor($task->id));
         });
 
         static::created(function (Task $task) {
@@ -117,6 +123,16 @@ class Task extends Model
     public function events(): HasMany
     {
         return $this->hasMany(TaskEvent::class);
+    }
+
+    public function subtasks(): HasMany
+    {
+        return $this->hasMany(TaskSubtask::class)->orderBy('position')->orderBy('id');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class)->latest()->orderByDesc('id');
     }
 
     /**

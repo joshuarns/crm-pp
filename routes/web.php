@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\TaskAttachmentController;
 use App\Support\Branding;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
@@ -22,6 +23,9 @@ Route::middleware(['auth'])->group(function () {
 
     Volt::route('tareas', 'tasks.index')->name('tasks.index');
     Volt::route('tareas/{task}', 'tasks.show')->name('tasks.show');
+    Route::get('tareas/{task}/adjuntos/{attachment}', [TaskAttachmentController::class, 'show'])
+        ->scopeBindings()
+        ->name('tasks.attachments.show');
 
     Volt::route('proyectos', 'projects.index')->name('projects.index');
     Volt::route('proyectos/{project}', 'projects.show')->name('projects.show');

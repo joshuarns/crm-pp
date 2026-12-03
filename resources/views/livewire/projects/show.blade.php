@@ -52,7 +52,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         return $this->project->tasks()
             ->with(['assignee', 'project'])
-            ->withCount('comments')
+            ->withCount(['comments', 'attachments', 'subtasks', 'subtasks as done_subtasks_count' => fn ($query) => $query->where('done', true)])
             ->when($this->search !== '', function ($query) {
                 $query->where(function ($query) {
                     $query->where('title', 'like', "%{$this->search}%");
@@ -283,6 +283,18 @@ new #[Layout('layouts.app')] class extends Component
                                         <span class="{{ $task->priority->badge() }} px-1.5 py-0 text-[10px]">{{ $task->priority->label() }}</span>
                                     @endif
                                     <span class="ml-auto flex items-center gap-2">
+                                        @if ($task->subtasks_count)
+                                            <span class="flex items-center gap-0.5 text-[11px] {{ $task->done_subtasks_count === $task->subtasks_count ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'text-slate-400' }}" title="Subtareas">
+                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg>
+                                                {{ $task->done_subtasks_count }}/{{ $task->subtasks_count }}
+                                            </span>
+                                        @endif
+                                        @if ($task->attachments_count)
+                                            <span class="flex items-center gap-0.5 text-[11px] text-slate-400" title="Adjuntos">
+                                                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21.4 11.1l-9.2 9.2a6 6 0 01-8.5-8.5l9.2-9.2a4 4 0 015.7 5.7l-9.2 9.2a2 2 0 01-2.8-2.8l8.5-8.5"/></svg>
+                                                {{ $task->attachments_count }}
+                                            </span>
+                                        @endif
                                         @if ($task->comments_count)
                                             <span class="flex items-center gap-0.5 text-[11px] text-slate-400">
                                                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a8 8 0 01-11.6 7.1L3 21l1.9-6.4A8 8 0 1121 12z"/></svg>

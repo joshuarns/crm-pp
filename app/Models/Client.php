@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Cliente de la empresa. Agrupa sus proyectos.
@@ -17,6 +18,16 @@ class Client extends Model
     use HasFactory;
 
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        // Proyectos y tareas se borran en cascada en la BD; aquí se borran los archivos adjuntos.
+        static::deleting(function (Client $client) {
+            foreach ($client->tasks()->pluck('tasks.id') as $taskId) {
+                Storage::disk('local')->deleteDirectory(TaskAttachment::directoryFor($taskId));
+            }
+        });
+    }
 
     protected function casts(): array
     {

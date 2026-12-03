@@ -22,7 +22,7 @@ deployment:
     # --- Assets compilados y archivos públicos ---
     - /bin/rm -rf $DEPLOYPATH/public/build
     - /bin/cp -R public/build $DEPLOYPATH/public/
-    - /bin/cp public/index.php public/robots.txt public/favicon.ico public/.htaccess $DEPLOYPATH/public/
+    - /bin/cp public/index.php public/robots.txt public/favicon.ico public/.htaccess public/.user.ini $DEPLOYPATH/public/
     # --- Dependencias de PHP (producción) ---
     - cd $DEPLOYPATH && $PHP /home/proyectopublicit/bin/composer install --no-dev --optimize-autoloader --no-interaction
     - /bin/chmod -R 775 $DEPLOYPATH/storage $DEPLOYPATH/bootstrap/cache
