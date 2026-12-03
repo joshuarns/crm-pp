@@ -159,7 +159,7 @@ new #[Layout('layouts.app')] class extends Component
                 <thead class="surface-muted">
                     <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <th class="px-5 py-3">Proyecto</th>
-                        <th class="px-5 py-3">Cliente</th>
+                        <th class="px-5 py-3">Empresa</th>
                         <th class="px-5 py-3">Avance</th>
                         <th class="px-5 py-3 text-right">Pendientes</th>
                         <th class="px-5 py-3 text-right">Vencidas</th>

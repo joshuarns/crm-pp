@@ -6,7 +6,6 @@ use App\Enums\TaskType;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
-use App\Support\Tenancy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -84,16 +83,15 @@ new class extends Component
             $this->project_id = (string) $this->fixedProjectId;
         }
 
-        $companyId = app(Tenancy::class)->id();
 
         $data = $this->validate([
-            'project_id' => ['required', Rule::exists('projects', 'id')->where('company_id', $companyId)],
+            'project_id' => ['required', Rule::exists('projects', 'id')],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:20000'],
             'type' => ['required', Rule::enum(TaskType::class)],
             'priority' => ['required', Rule::enum(TaskPriority::class)],
             'status' => ['required', Rule::enum(TaskStatus::class)],
-            'assignee_id' => ['nullable', Rule::exists('users', 'id')->where('company_id', $companyId)],
+            'assignee_id' => ['nullable', Rule::exists('users', 'id')],
             'due_on' => ['nullable', 'date'],
         ]);
 

@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Volt\Volt;
@@ -15,7 +14,7 @@ class UserManagementTest extends TestCase
 
     private function admin(): User
     {
-        return $this->companyUser('administrador');
+        return $this->userWithRole('administrador');
     }
 
     public function test_admin_can_create_a_user_with_role(): void
@@ -36,7 +35,6 @@ class UserManagementTest extends TestCase
         $this->assertNotNull($user);
         $this->assertTrue($user->active);
         $this->assertTrue($user->hasRole('colaborador'));
-        $this->assertSame($admin->company_id, $user->company_id);
         $this->assertTrue(Hash::check('secret123', $user->password));
     }
 
@@ -68,7 +66,7 @@ class UserManagementTest extends TestCase
     public function test_editing_without_password_keeps_it(): void
     {
         $admin = $this->admin();
-        $user = User::factory()->create(['password' => Hash::make('original1'), 'company_id' => $admin->company_id]);
+        $user = User::factory()->create(['password' => Hash::make('original1')]);
         $user->assignRole('colaborador');
 
         Volt::actingAs($admin)
@@ -87,7 +85,7 @@ class UserManagementTest extends TestCase
     public function test_admin_can_deactivate_another_user_but_not_self(): void
     {
         $admin = $this->admin();
-        $member = User::factory()->create(['active' => true, 'company_id' => $admin->company_id]);
+        $member = User::factory()->create(['active' => true]);
         $member->assignRole('colaborador');
 
         $component = Volt::actingAs($admin)->test('users.index');
@@ -101,18 +99,8 @@ class UserManagementTest extends TestCase
 
     public function test_colaborador_cannot_access_users(): void
     {
-        $member = $this->companyUser('colaborador');
+        $member = $this->userWithRole('colaborador');
 
         $this->actingAs($member)->get(route('users.index'))->assertForbidden();
-    }
-
-    public function test_admin_cannot_edit_users_of_another_company(): void
-    {
-        $admin = $this->admin();
-        $other = User::withoutGlobalScopes()->find(User::factory()->create()->id);
-
-        $this->expectException(ModelNotFoundException::class);
-
-        Volt::actingAs($admin)->test('users.index')->call('edit', $other->id);
     }
 }

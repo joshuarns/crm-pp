@@ -20,7 +20,6 @@ class ProjectFactory extends Factory
     {
         return [
             'client_id' => Client::factory(),
-            'company_id' => fn (array $attributes) => Client::withoutGlobalScopes()->find($attributes['client_id'])->company_id,
             'name' => Str::title(fake()->words(2, true)),
             'key' => Str::upper(fake()->unique()->lexify('???')),
             'description' => fake()->sentence(),

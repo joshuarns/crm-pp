@@ -5,7 +5,6 @@ namespace App\Models;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
-use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,12 +18,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Task extends Model
 {
-    use BelongsToCompany;
-
     /** @use HasFactory<TaskFactory> */
     use HasFactory;
 
-    protected $guarded = ['id', 'company_id', 'number'];
+    protected $guarded = ['id', 'number'];
 
     /**
      * Valores por defecto (iguales a los de la migración) para que una tarea
@@ -52,15 +49,11 @@ class Task extends Model
     protected static function booted(): void
     {
         static::creating(function (Task $task) {
-            $task->number = (int) static::withoutGlobalScopes()->where('project_id', $task->project_id)->max('number') + 1;
+            $task->number = (int) static::query()->where('project_id', $task->project_id)->max('number') + 1;
             $task->reporter_id ??= auth()->id();
 
-            if (empty($task->company_id)) {
-                $task->company_id = Project::withoutGlobalScopes()->whereKey($task->project_id)->value('company_id');
-            }
-
             $status = $task->status;
-            $task->position = (int) static::withoutGlobalScopes()
+            $task->position = (int) static::query()
                 ->where('project_id', $task->project_id)
                 ->where('status', $status->value)
                 ->max('position') + 1;
@@ -158,7 +151,6 @@ class Task extends Model
     public function logEvent(string $description): void
     {
         $this->events()->create([
-            'company_id' => $this->company_id,
             'user_id' => auth()->id(),
             'description' => $description,
         ]);

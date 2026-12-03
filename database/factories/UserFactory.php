@@ -2,7 +2,6 @@
 
 namespace Database\Factories;
 
-use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -26,7 +25,6 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
-            'company_id' => Company::factory(),
             'name' => fake()->name(),
             'active' => true,
             'email' => fake()->unique()->safeEmail(),
@@ -34,14 +32,6 @@ class UserFactory extends Factory
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
-    }
-
-    /**
-     * Super-admin de la plataforma (sin empresa).
-     */
-    public function superAdmin(): static
-    {
-        return $this->state(fn () => ['company_id' => null, 'is_super_admin' => true]);
     }
 
     /**

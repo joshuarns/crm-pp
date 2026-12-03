@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,12 +13,10 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  */
 class Client extends Model
 {
-    use BelongsToCompany;
-
     /** @use HasFactory<ClientFactory> */
     use HasFactory;
 
-    protected $guarded = ['id', 'company_id'];
+    protected $guarded = ['id'];
 
     protected function casts(): array
     {

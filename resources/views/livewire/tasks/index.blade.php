@@ -167,7 +167,7 @@ new #[Layout('layouts.app')] class extends Component
     <div class="card mb-4 flex flex-wrap items-center gap-2 p-3">
         <input type="search" wire:model.live.debounce.300ms="search" placeholder="Buscar…" class="input w-48">
         <select wire:model.live="client" class="select w-44">
-            <option value="">Todos los clientes</option>
+            <option value="">Todas las empresas</option>
             @foreach ($this->clients as $clientOption)
                 <option value="{{ $clientOption->id }}">{{ $clientOption->name }}</option>
             @endforeach
@@ -212,7 +212,7 @@ new #[Layout('layouts.app')] class extends Component
                 <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     <th class="w-10 px-4 py-3"></th>
                     <th class="px-4 py-3">Tarea</th>
-                    <th class="px-4 py-3">Cliente / proyecto</th>
+                    <th class="px-4 py-3">Empresa / proyecto</th>
                     <th class="px-4 py-3">Estado</th>
                     <th class="px-4 py-3">Prioridad</th>
                     <th class="px-4 py-3">Responsable</th>

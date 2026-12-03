@@ -4,7 +4,6 @@ namespace App\Models;
 
 use App\Enums\ProjectStatus;
 use App\Enums\TaskStatus;
-use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,12 +16,10 @@ use Illuminate\Support\Str;
  */
 class Project extends Model
 {
-    use BelongsToCompany;
-
     /** @use HasFactory<ProjectFactory> */
     use HasFactory;
 
-    protected $guarded = ['id', 'company_id'];
+    protected $guarded = ['id'];
 
     protected function casts(): array
     {

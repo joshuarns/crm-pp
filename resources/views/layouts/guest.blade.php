@@ -35,10 +35,10 @@
                         Todos tus proyectos, bajo control.
                     </h2>
                     <p class="mt-6 max-w-sm text-base leading-relaxed text-white/70">
-                        Los pendientes de cada cliente, quién los tiene y para cuándo, en un mismo tablero.
+                        Los pendientes de cada empresa, quién los tiene y para cuándo, en un mismo tablero.
                     </p>
                     <span class="mt-8 inline-flex rounded-full bg-white/10 px-5 py-2 text-sm font-medium text-white/90 ring-1 ring-white/10">
-                        Clientes · Proyectos · Tareas
+                        Empresas · Proyectos · Tareas
                     </span>
                 </div>
 

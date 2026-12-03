@@ -12,9 +12,9 @@ class ClientsAndProjectsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_coordinator_creates_client_in_own_company(): void
+    public function test_coordinator_creates_company_client(): void
     {
-        $user = $this->companyUser('coordinador');
+        $user = $this->userWithRole('coordinador');
 
         Volt::actingAs($user)->test('clients.index')
             ->call('create')
@@ -23,12 +23,12 @@ class ClientsAndProjectsTest extends TestCase
             ->call('save')
             ->assertHasNoErrors();
 
-        $this->assertDatabaseHas('clients', ['name' => 'Mueblería Norte', 'company_id' => $user->company_id]);
+        $this->assertDatabaseHas('clients', ['name' => 'Mueblería Norte']);
     }
 
     public function test_colaborador_cannot_create_clients(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
 
         Volt::actingAs($user)->test('clients.index')
             ->set('name', 'X')
@@ -38,8 +38,8 @@ class ClientsAndProjectsTest extends TestCase
 
     public function test_project_creation_suggests_key_and_redirects_to_board(): void
     {
-        $user = $this->companyUser('coordinador');
-        $client = Client::factory()->for($user->company)->create();
+        $user = $this->userWithRole('coordinador');
+        $client = Client::factory()->create();
 
         $component = Volt::actingAs($user)->test('projects.index')
             ->call('create')
@@ -51,15 +51,14 @@ class ClientsAndProjectsTest extends TestCase
 
         $project = Project::sole();
         $component->assertRedirect(route('projects.show', $project));
-        $this->assertSame($user->company_id, $project->company_id);
     }
 
-    public function test_project_key_is_unique_per_company_only(): void
+    public function test_project_key_is_unique(): void
     {
-        $user = $this->companyUser('coordinador');
-        $client = Client::factory()->for($user->company)->create();
+        $user = $this->userWithRole('coordinador');
+        $client = Client::factory()->create();
         Project::factory()->for($client)->create(['key' => 'WEB']);
-        Project::factory()->create(['key' => 'APP']); // otra empresa
+        Project::factory()->create(['key' => 'APP']); // otra empresa (cliente)
 
         Volt::actingAs($user)->test('projects.index')
             ->set('client_id', (string) $client->id)
@@ -73,16 +72,22 @@ class ClientsAndProjectsTest extends TestCase
             ->set('name', 'App móvil')
             ->set('key', 'APP')
             ->call('save')
+            ->assertHasErrors('key');
+
+        Volt::actingAs($user)->test('projects.index')
+            ->set('client_id', (string) $client->id)
+            ->set('name', 'App móvil')
+            ->set('key', 'MOV')
+            ->call('save')
             ->assertHasNoErrors();
     }
 
-    public function test_project_cannot_use_client_from_another_company(): void
+    public function test_project_requires_existing_client(): void
     {
-        $user = $this->companyUser('coordinador');
-        $foreignClient = Client::factory()->create();
+        $user = $this->userWithRole('coordinador');
 
         Volt::actingAs($user)->test('projects.index')
-            ->set('client_id', (string) $foreignClient->id)
+            ->set('client_id', '999999')
             ->set('name', 'Intruso')
             ->set('key', 'INT')
             ->call('save')

@@ -6,9 +6,9 @@ use App\Models\AppSetting;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Marca de la instalación (plataforma): logo, nombre y lema que se muestran
- * en la pantalla de login y en el panel del super-admin. Es configurable por
- * el super-admin y, si no se define, cae a los valores por defecto (nombre de la app).
+ * Marca de la organización: logo, nombre y lema que se muestran en el menú
+ * lateral y en la pantalla de login. Se configura en Ajustes → Marca y, si no
+ * se define, cae a los valores por defecto (nombre de la app).
  */
 class Branding
 {

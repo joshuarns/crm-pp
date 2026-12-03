@@ -18,12 +18,12 @@ class ProjectBoardTest extends TestCase
 
     private function projectFor(User $user): Project
     {
-        return Project::factory()->for(Client::factory()->for($user->company))->create(['key' => 'WEB']);
+        return Project::factory()->for(Client::factory())->create(['key' => 'WEB']);
     }
 
     public function test_board_renders_tasks_in_their_columns(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $project = $this->projectFor($user);
         $project->tasks()->create(['title' => 'Diseñar home', 'status' => TaskStatus::InProgress]);
 
@@ -35,7 +35,7 @@ class ProjectBoardTest extends TestCase
 
     public function test_moving_a_task_changes_status_order_and_logs_history(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $project = $this->projectFor($user);
         $a = $project->tasks()->create(['title' => 'A', 'status' => TaskStatus::Review]);
         $b = $project->tasks()->create(['title' => 'B']);
@@ -52,7 +52,7 @@ class ProjectBoardTest extends TestCase
 
     public function test_moving_to_done_sets_completed_at(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $task = $this->projectFor($user)->tasks()->create(['title' => 'A']);
 
         Volt::actingAs($user)->test('projects.show', ['project' => $task->project])
@@ -63,7 +63,7 @@ class ProjectBoardTest extends TestCase
 
     public function test_cannot_move_a_task_from_another_project(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $project = $this->projectFor($user);
         $foreign = Task::factory()->create();
 
@@ -75,7 +75,7 @@ class ProjectBoardTest extends TestCase
 
     public function test_quick_add_creates_task_in_column(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $project = $this->projectFor($user);
 
         Volt::actingAs($user)->test('projects.show', ['project' => $project])
@@ -87,16 +87,15 @@ class ProjectBoardTest extends TestCase
         $this->assertSame($user->id, $task->reporter_id);
     }
 
-    public function test_create_modal_validates_assignee_belongs_to_company(): void
+    public function test_create_modal_validates_assignee_exists(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $project = $this->projectFor($user);
-        $outsider = User::factory()->create();
 
         Volt::actingAs($user)->test('tasks.create', ['projectId' => $project->id])
             ->call('openModal')
             ->set('title', 'Nueva')
-            ->set('assignee_id', (string) $outsider->id)
+            ->set('assignee_id', '999999')
             ->call('save')
             ->assertHasErrors('assignee_id');
 

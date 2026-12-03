@@ -5,7 +5,6 @@ use App\Enums\TaskStatus;
 use App\Enums\TaskType;
 use App\Models\Task;
 use App\Models\User;
-use App\Support\Tenancy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -81,12 +80,11 @@ new #[Layout('layouts.app')] class extends Component
 
         $this->authorize('tasks.manage');
 
-        $companyId = app(Tenancy::class)->id();
         $rules = [
             'status' => ['required', Rule::enum(TaskStatus::class)],
             'priority' => ['required', Rule::enum(TaskPriority::class)],
             'type' => ['required', Rule::enum(TaskType::class)],
-            'assignee_id' => ['nullable', Rule::exists('users', 'id')->where('company_id', $companyId)],
+            'assignee_id' => ['nullable', Rule::exists('users', 'id')],
             'due_on' => ['nullable', 'date'],
         ];
 
@@ -129,7 +127,6 @@ new #[Layout('layouts.app')] class extends Component
         $this->validate(['comment' => ['required', 'string', 'max:5000']], [], ['comment' => 'comentario']);
 
         $this->task->comments()->create([
-            'company_id' => $this->task->company_id,
             'user_id' => auth()->id(),
             'body' => trim($this->comment),
         ]);
@@ -313,7 +310,7 @@ new #[Layout('layouts.app')] class extends Component
             </div>
 
             <div class="card space-y-2 p-5 text-sm">
-                <div class="flex justify-between gap-2"><span class="text-muted">Cliente</span><span class="text-right font-medium text-slate-800 dark:text-slate-200">{{ $task->project->client->name }}</span></div>
+                <div class="flex justify-between gap-2"><span class="text-muted">Empresa</span><span class="text-right font-medium text-slate-800 dark:text-slate-200">{{ $task->project->client->name }}</span></div>
                 <div class="flex justify-between gap-2"><span class="text-muted">Proyecto</span><a href="{{ route('projects.show', $task->project) }}" wire:navigate class="text-right font-medium text-brand-700 hover:underline dark:text-brand-300">{{ $task->project->name }}</a></div>
                 <div class="flex justify-between gap-2"><span class="text-muted">Creada por</span><span class="text-right text-slate-800 dark:text-slate-200">{{ $task->reporter?->name ?? '—' }}</span></div>
                 <div class="flex justify-between gap-2"><span class="text-muted">Creada</span><span class="text-slate-800 dark:text-slate-200">{{ $task->created_at->format('d/m/Y H:i') }}</span></div>

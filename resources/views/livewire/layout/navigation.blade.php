@@ -16,88 +16,72 @@ new class extends Component
     }
 }; ?>
 
-@php($company = auth()->user()?->company)
-
 <div class="flex h-full flex-col text-slate-300">
     {{-- Marca --}}
     <div class="flex h-16 shrink-0 items-center gap-2.5 border-b border-white/10 px-5">
-        <img src="{{ $company?->logoUrl() ?? route('brand.logo') }}" alt="" class="h-9 w-9 rounded-lg object-contain bg-white/10 p-1">
-        <span class="truncate text-sm font-semibold text-white">{{ $company?->name ?? \App\Support\Branding::name() }}</span>
+        <img src="{{ route('brand.logo') }}" alt="" class="h-9 w-9 rounded-lg object-contain bg-white/10 p-1">
+        <span class="truncate text-sm font-semibold text-white">{{ \App\Support\Branding::name() }}</span>
     </div>
 
     {{-- Navegación --}}
     <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        @if (auth()->user()->is_super_admin)
-            <p class="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Plataforma</p>
-            <a href="{{ route('superadmin.companies') }}" wire:navigate
-               class="nav-link {{ request()->routeIs('superadmin.companies') ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01"/></svg>
-                Empresas
-            </a>
-            <a href="{{ route('superadmin.branding') }}" wire:navigate
-               class="nav-link {{ request()->routeIs('superadmin.branding') ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
-                Marca
-            </a>
-        @else
-            <p class="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Trabajo</p>
+        <p class="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Trabajo</p>
 
-            <a href="{{ route('dashboard') }}" wire:navigate class="nav-link {{ request()->routeIs('dashboard') ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>
-                Inicio
-            </a>
+        <a href="{{ route('dashboard') }}" wire:navigate class="nav-link {{ request()->routeIs('dashboard') ? 'nav-link-active' : '' }}">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>
+            Inicio
+        </a>
 
-            <a href="{{ route('tasks.index', ['asignado' => 'yo']) }}" wire:navigate
-               class="nav-link {{ request()->routeIs('tasks.index') && request('asignado') === 'yo' ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg>
-                Mis tareas
-            </a>
+        <a href="{{ route('tasks.index', ['asignado' => 'yo']) }}" wire:navigate
+           class="nav-link {{ request()->routeIs('tasks.index') && request('asignado') === 'yo' ? 'nav-link-active' : '' }}">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg>
+            Mis tareas
+        </a>
 
-            <a href="{{ route('tasks.index') }}" wire:navigate
-               class="nav-link {{ (request()->routeIs('tasks.index') && request('asignado') !== 'yo') || request()->routeIs('tasks.show') ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-                Pendientes
-            </a>
+        <a href="{{ route('tasks.index') }}" wire:navigate
+           class="nav-link {{ (request()->routeIs('tasks.index') && request('asignado') !== 'yo') || request()->routeIs('tasks.show') ? 'nav-link-active' : '' }}">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            Pendientes
+        </a>
 
-            <a href="{{ route('projects.index') }}" wire:navigate class="nav-link {{ request()->routeIs('projects.*') ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
-                Proyectos
-            </a>
+        <a href="{{ route('projects.index') }}" wire:navigate class="nav-link {{ request()->routeIs('projects.*') ? 'nav-link-active' : '' }}">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/></svg>
+            Proyectos
+        </a>
 
-            <a href="{{ route('clients.index') }}" wire:navigate class="nav-link {{ request()->routeIs('clients.*') ? 'nav-link-active' : '' }}">
-                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01"/></svg>
-                Clientes
-            </a>
+        <a href="{{ route('clients.index') }}" wire:navigate class="nav-link {{ request()->routeIs('clients.*') ? 'nav-link-active' : '' }}">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01"/></svg>
+            Empresas
+        </a>
 
-            @php($recentProjects = \App\Models\Project::where('status', \App\Enums\ProjectStatus::Active)->with('client')->orderBy('name')->limit(8)->get())
-            @if ($recentProjects->isNotEmpty())
-                <p class="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Proyectos activos</p>
-                @foreach ($recentProjects as $navProject)
-                    <a href="{{ route('projects.show', $navProject) }}" wire:navigate
-                       class="nav-link py-1.5 {{ request()->is('proyectos/'.$navProject->id) ? 'nav-link-active' : '' }}">
-                        <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ $navProject->color }}"></span>
-                        <span class="truncate">{{ $navProject->name }}</span>
-                        <span class="ml-auto text-[10px] font-semibold text-slate-500">{{ $navProject->key }}</span>
-                    </a>
-                @endforeach
-            @endif
-
-            @canany(['users.manage', 'settings.manage'])
-                <p class="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Ajustes</p>
-                @can('users.manage')
-                    <a href="{{ route('users.index') }}" wire:navigate class="nav-link {{ request()->routeIs('users.*') ? 'nav-link-active' : '' }}">
-                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.4-1.8M9 20H4v-2a3 3 0 015.4-1.8M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                        Usuarios
-                    </a>
-                @endcan
-                @can('settings.manage')
-                    <a href="{{ route('company.settings') }}" wire:navigate class="nav-link {{ request()->routeIs('company.settings') ? 'nav-link-active' : '' }}">
-                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.3 4.3a2 2 0 013.4 0l.3.6a2 2 0 002.3 1l.7-.2a2 2 0 012.4 2.4l-.2.7a2 2 0 001 2.3l.6.3a2 2 0 010 3.4l-.6.3a2 2 0 00-1 2.3l.2.7a2 2 0 01-2.4 2.4l-.7-.2a2 2 0 00-2.3 1l-.3.6a2 2 0 01-3.4 0l-.3-.6a2 2 0 00-2.3-1l-.7.2a2 2 0 01-2.4-2.4l.2-.7a2 2 0 00-1-2.3l-.6-.3a2 2 0 010-3.4l.6-.3a2 2 0 001-2.3l-.2-.7a2 2 0 012.4-2.4l.7.2a2 2 0 002.3-1z"/><circle cx="12" cy="12" r="3"/></svg>
-                        Empresa
-                    </a>
-                @endcan
-            @endcanany
+        @php($recentProjects = \App\Models\Project::where('status', \App\Enums\ProjectStatus::Active)->with('client')->orderBy('name')->limit(8)->get())
+        @if ($recentProjects->isNotEmpty())
+            <p class="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Proyectos activos</p>
+            @foreach ($recentProjects as $navProject)
+                <a href="{{ route('projects.show', $navProject) }}" wire:navigate
+                   class="nav-link py-1.5 {{ request()->is('proyectos/'.$navProject->id) ? 'nav-link-active' : '' }}">
+                    <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ $navProject->color }}"></span>
+                    <span class="truncate">{{ $navProject->name }}</span>
+                    <span class="ml-auto text-[10px] font-semibold text-slate-500">{{ $navProject->key }}</span>
+                </a>
+            @endforeach
         @endif
+
+        @canany(['users.manage', 'settings.manage'])
+            <p class="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Ajustes</p>
+            @can('users.manage')
+                <a href="{{ route('users.index') }}" wire:navigate class="nav-link {{ request()->routeIs('users.*') ? 'nav-link-active' : '' }}">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.4-1.8M9 20H4v-2a3 3 0 015.4-1.8M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                    Usuarios
+                </a>
+            @endcan
+            @can('settings.manage')
+                <a href="{{ route('settings.branding') }}" wire:navigate class="nav-link {{ request()->routeIs('settings.branding') ? 'nav-link-active' : '' }}">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.3 4.3a2 2 0 013.4 0l.3.6a2 2 0 002.3 1l.7-.2a2 2 0 012.4 2.4l-.2.7a2 2 0 001 2.3l.6.3a2 2 0 010 3.4l-.6.3a2 2 0 00-1 2.3l.2.7a2 2 0 01-2.4 2.4l-.7-.2a2 2 0 00-2.3 1l-.3.6a2 2 0 01-3.4 0l-.3-.6a2 2 0 00-2.3-1l-.7.2a2 2 0 01-2.4-2.4l.2-.7a2 2 0 00-1-2.3l-.6-.3a2 2 0 010-3.4l.6-.3a2 2 0 001-2.3l-.2-.7a2 2 0 012.4-2.4l.7.2a2 2 0 002.3-1z"/><circle cx="12" cy="12" r="3"/></svg>
+                    Marca
+                </a>
+            @endcan
+        @endcanany
     </nav>
 
     {{-- Pie: notificaciones, tema y usuario --}}

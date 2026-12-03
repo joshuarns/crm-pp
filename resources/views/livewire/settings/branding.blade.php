@@ -21,6 +21,8 @@ new #[Layout('layouts.app')] class extends Component
 
     public function save(): void
     {
+        $this->authorize('settings.manage');
+
         $this->validate([
             'brand_name' => ['nullable', 'string', 'max:60'],
             'brand_tagline' => ['nullable', 'string', 'max:120'],
@@ -35,13 +37,15 @@ new #[Layout('layouts.app')] class extends Component
             $this->logoFile = null;
         }
 
-        session()->flash('status', 'Marca de la plataforma actualizada.');
+        session()->flash('status', 'Marca actualizada.');
     }
 
     public function removeLogo(): void
     {
+        $this->authorize('settings.manage');
+
         Branding::set('brand_logo', null);
-        session()->flash('status', 'Logo restablecido al de la plataforma.');
+        session()->flash('status', 'Logo eliminado.');
     }
 
     public function with(): array
@@ -54,14 +58,9 @@ new #[Layout('layouts.app')] class extends Component
 }; ?>
 
 <div class="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
-    <a href="{{ route('superadmin.companies') }}" wire:navigate
-       class="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-slate-700 dark:hover:text-slate-200">
-        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-        Empresas
-    </a>
-    <p class="eyebrow mt-3">Plataforma</p>
+    <p class="eyebrow">Ajustes</p>
     <h2 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Marca</h2>
-    <p class="mb-6 text-sm text-muted">El logo y el nombre que se ven en la pantalla de inicio de sesión y en el panel del super-admin.</p>
+    <p class="mb-6 text-sm text-muted">El logo y el nombre de tu organización: se ven en el menú lateral y en la pantalla de inicio de sesión.</p>
 
     @if (session('status'))
         <div class="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-900/20 dark:text-emerald-300">
@@ -79,13 +78,13 @@ new #[Layout('layouts.app')] class extends Component
                 <div wire:loading wire:target="logoFile" class="text-xs text-muted">Subiendo…</div>
                 @error('logoFile') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 @if ($hasLogo)
-                    <button type="button" wire:click="removeLogo" class="mt-2 text-xs font-medium text-red-600 hover:text-red-700">Quitar logo (usar el de la plataforma)</button>
+                    <button type="button" wire:click="removeLogo" class="mt-2 text-xs font-medium text-red-600 hover:text-red-700">Quitar logo</button>
                 @endif
             </div>
         </div>
 
         <div>
-            <label class="label">Nombre de la plataforma</label>
+            <label class="label">Nombre de la organización</label>
             <input type="text" wire:model="brand_name" maxlength="60" placeholder="{{ config('app.name') }}" class="input">
             @error('brand_name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             <p class="mt-1 text-xs text-muted">Se muestra junto al logo en el panel. Vacío = «{{ config('app.name') }}».</p>
@@ -93,7 +92,7 @@ new #[Layout('layouts.app')] class extends Component
 
         <div>
             <label class="label">Lema del login (opcional)</label>
-            <input type="text" wire:model="brand_tagline" maxlength="120" placeholder="Sistema comercial {{ config('app.name') }}" class="input">
+            <input type="text" wire:model="brand_tagline" maxlength="120" placeholder="Gestión de proyectos {{ config('app.name') }}" class="input">
             @error('brand_tagline') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             <p class="mt-1 text-xs text-muted">Texto pequeño al pie de la pantalla de inicio de sesión.</p>
         </div>

@@ -1,8 +1,6 @@
 <?php
 
-use App\Http\Middleware\EnsureCompanyUser;
-use App\Http\Middleware\EnsureSuperAdmin;
-use App\Http\Middleware\SetCurrentCompany;
+use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,18 +16,16 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Alias de middleware: permisos (spatie), super-admin y usuario de empresa.
+        // Alias de middleware: permisos (spatie).
         $middleware->alias([
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
-            'super_admin' => EnsureSuperAdmin::class,
-            'company' => EnsureCompanyUser::class,
         ]);
 
-        // Multi-tenant: fija la empresa activa según el usuario autenticado.
+        // Cierra la sesión de usuarios desactivados.
         $middleware->web(append: [
-            SetCurrentCompany::class,
+            EnsureUserIsActive::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

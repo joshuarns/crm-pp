@@ -21,7 +21,6 @@ class TaskFactory extends Factory
     {
         return [
             'project_id' => Project::factory(),
-            'company_id' => fn (array $attributes) => Project::withoutGlobalScopes()->find($attributes['project_id'])->company_id,
             'title' => rtrim(fake()->sentence(4), '.'),
             'description' => fake()->paragraph(),
             'status' => TaskStatus::Todo,

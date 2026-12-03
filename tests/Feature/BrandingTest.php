@@ -3,21 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\AppSetting;
-use App\Models\User;
 use App\Support\Branding;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
 
-class SuperAdminBrandingTest extends TestCase
+class BrandingTest extends TestCase
 {
     use RefreshDatabase;
-
-    private function superAdmin(): User
-    {
-        return User::factory()->create(['is_super_admin' => true, 'company_id' => null]);
-    }
 
     public function test_branding_falls_back_to_defaults(): void
     {
@@ -27,13 +21,13 @@ class SuperAdminBrandingTest extends TestCase
         $this->assertSame('Mi CRM', Branding::name());
         $this->assertSame('Gestión de proyectos Mi CRM', Branding::tagline());
         $this->assertFalse(Branding::hasLogo());
-        $this->assertNotEmpty(Branding::logoBytes()); // el de la plataforma
+        $this->assertNotEmpty(Branding::logoBytes()); // placeholder
     }
 
-    public function test_super_admin_can_set_name_and_tagline(): void
+    public function test_admin_can_set_name_and_tagline(): void
     {
-        Volt::actingAs($this->superAdmin())
-            ->test('superadmin.branding')
+        Volt::actingAs($this->userWithRole('administrador'))
+            ->test('settings.branding')
             ->set('brand_name', 'Proyecto Publicitario')
             ->set('brand_tagline', 'Agencia de publicidad')
             ->call('save')
@@ -44,10 +38,10 @@ class SuperAdminBrandingTest extends TestCase
         $this->assertSame('Agencia de publicidad', Branding::tagline());
     }
 
-    public function test_super_admin_can_upload_and_remove_logo(): void
+    public function test_admin_can_upload_and_remove_logo(): void
     {
-        $component = Volt::actingAs($this->superAdmin())
-            ->test('superadmin.branding')
+        $component = Volt::actingAs($this->userWithRole('administrador'))
+            ->test('settings.branding')
             ->set('logoFile', UploadedFile::fake()->image('logo.png', 120, 120))
             ->call('save')
             ->assertHasNoErrors();
@@ -82,12 +76,12 @@ class SuperAdminBrandingTest extends TestCase
         $this->assertFalse(Branding::hasLogo());
     }
 
-    public function test_non_super_admin_cannot_open_branding(): void
+    public function test_non_admin_cannot_open_branding(): void
     {
-        $user = User::factory()->create(['is_super_admin' => false]);
+        $user = $this->userWithRole('colaborador');
 
         $this->actingAs($user)
-            ->get(route('superadmin.branding'))
+            ->get(route('settings.branding'))
             ->assertForbidden();
     }
 

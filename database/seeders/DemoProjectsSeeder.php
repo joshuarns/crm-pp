@@ -11,7 +11,7 @@ use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
-/** Clientes, proyectos y tareas de ejemplo. Solo para desarrollo. */
+/** Empresas (clientes), proyectos y tareas de ejemplo. Solo para desarrollo. */
 class DemoProjectsSeeder extends Seeder
 {
     public function run(): void

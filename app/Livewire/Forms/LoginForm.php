@@ -40,8 +40,8 @@ class LoginForm extends Form
 
         $user = Auth::user();
 
-        // Usuarios o empresas desactivados no pueden entrar.
-        if (! $user->active || ($user->company_id && ! $user->company?->active)) {
+        // Usuarios desactivados no pueden entrar.
+        if (! $user->active) {
             Auth::guard('web')->logout();
 
             throw ValidationException::withMessages([

@@ -17,14 +17,14 @@ class TaskManagementTest extends TestCase
 
     private function taskFor(User $user, array $attributes = []): Task
     {
-        $project = Project::factory()->for(Client::factory()->for($user->company))->create();
+        $project = Project::factory()->for(Client::factory())->create();
 
         return $project->tasks()->create(['title' => 'Tarea', ...$attributes]);
     }
 
     public function test_changing_assignee_saves_and_logs_it(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $task = $this->taskFor($user);
 
         Volt::actingAs($user)->test('tasks.show', ['task' => $task])
@@ -37,7 +37,7 @@ class TaskManagementTest extends TestCase
 
     public function test_can_comment_on_a_task(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $task = $this->taskFor($user);
 
         Volt::actingAs($user)->test('tasks.show', ['task' => $task])
@@ -46,19 +46,19 @@ class TaskManagementTest extends TestCase
             ->assertHasNoErrors()
             ->assertSee('Listo para revisión');
 
-        $this->assertDatabaseHas('task_comments', ['task_id' => $task->id, 'user_id' => $user->id, 'company_id' => $user->company_id]);
+        $this->assertDatabaseHas('task_comments', ['task_id' => $task->id, 'user_id' => $user->id]);
     }
 
     public function test_colaborador_cannot_delete_tasks_but_coordinador_can(): void
     {
-        $member = $this->companyUser('colaborador');
+        $member = $this->userWithRole('colaborador');
         $task = $this->taskFor($member);
 
         Volt::actingAs($member)->test('tasks.show', ['task' => $task])
             ->call('delete')
             ->assertForbidden();
 
-        $coordinator = User::factory()->create(['company_id' => $member->company_id]);
+        $coordinator = User::factory()->create();
         $coordinator->assignRole('coordinador');
 
         Volt::actingAs($coordinator)->test('tasks.show', ['task' => $task])
@@ -70,16 +70,15 @@ class TaskManagementTest extends TestCase
 
     public function test_pending_list_filters_mine_and_overdue(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $this->taskFor($user, ['title' => 'Mía vencida', 'assignee_id' => $user->id, 'due_on' => today()->subDay()]);
         $this->taskFor($user, ['title' => 'Mía al día', 'assignee_id' => $user->id, 'due_on' => today()->addDay()]);
         $this->taskFor($user, ['title' => 'De otro']);
         $this->taskFor($user, ['title' => 'Mía terminada', 'assignee_id' => $user->id, 'status' => TaskStatus::Done]);
-        Task::factory()->create(['title' => 'Otra empresa']);
 
         Volt::actingAs($user)->test('tasks.index')
             ->assertSee(['Mía vencida', 'Mía al día', 'De otro'])
-            ->assertDontSee(['Mía terminada', 'Otra empresa'])
+            ->assertDontSee('Mía terminada')
             ->set('assignee', 'yo')
             ->assertSee('Mía al día')
             ->assertDontSee('De otro')
@@ -90,7 +89,7 @@ class TaskManagementTest extends TestCase
 
     public function test_complete_from_list_marks_task_done(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $task = $this->taskFor($user);
 
         Volt::actingAs($user)->test('tasks.index')->call('complete', $task->id);
@@ -100,7 +99,7 @@ class TaskManagementTest extends TestCase
 
     public function test_dashboard_loads_with_counts(): void
     {
-        $user = $this->companyUser('colaborador');
+        $user = $this->userWithRole('colaborador');
         $this->taskFor($user, ['title' => 'Urgente de hoy', 'assignee_id' => $user->id, 'due_on' => today()->subDays(2)]);
 
         $this->actingAs($user)->get(route('dashboard'))

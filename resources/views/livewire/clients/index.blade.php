@@ -90,10 +90,10 @@ new #[Layout('layouts.app')] class extends Component
 
         if ($this->editingId) {
             Client::findOrFail($this->editingId)->update($data);
-            session()->flash('status', 'Cliente actualizado.');
+            session()->flash('status', 'Empresa actualizada.');
         } else {
             Client::create($data);
-            session()->flash('status', 'Cliente creado.');
+            session()->flash('status', 'Empresa creada.');
         }
 
         $this->resetForm();
@@ -119,15 +119,15 @@ new #[Layout('layouts.app')] class extends Component
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
             <p class="eyebrow">Cartera</p>
-            <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Clientes</h2>
-            <p class="text-sm text-muted">Cada cliente agrupa sus proyectos y pendientes.</p>
+            <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Empresas</h2>
+            <p class="text-sm text-muted">Cada empresa agrupa sus proyectos y pendientes.</p>
         </div>
         <div class="flex items-center gap-2">
-            <input type="search" wire:model.live.debounce.300ms="search" placeholder="Buscar cliente…" class="input w-56">
+            <input type="search" wire:model.live.debounce.300ms="search" placeholder="Buscar empresa…" class="input w-56">
             @can('clients.manage')
                 <button wire:click="create" class="btn-primary">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                    Nuevo cliente
+                    Nueva empresa
                 </button>
             @endcan
         </div>
@@ -139,7 +139,7 @@ new #[Layout('layouts.app')] class extends Component
 
     @if ($showForm)
         <form wire:submit="save" class="card mb-6 space-y-4 p-6">
-            <h3 class="font-semibold text-slate-800 dark:text-slate-100">{{ $editingId ? 'Editar cliente' : 'Nuevo cliente' }}</h3>
+            <h3 class="font-semibold text-slate-800 dark:text-slate-100">{{ $editingId ? 'Editar empresa' : 'Nueva empresa' }}</h3>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
                 <div class="sm:col-span-5">
                     <label class="label">Nombre</label>
@@ -169,7 +169,7 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
             </div>
             <div class="flex gap-2">
-                <button type="submit" class="btn-primary">{{ $editingId ? 'Guardar' : 'Crear cliente' }}</button>
+                <button type="submit" class="btn-primary">{{ $editingId ? 'Guardar' : 'Crear empresa' }}</button>
                 <button type="button" wire:click="cancel" class="btn-ghost">Cancelar</button>
             </div>
         </form>
@@ -221,7 +221,7 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         @empty
             <div class="card col-span-full p-12 text-center">
-                <p class="text-sm text-muted">{{ $search ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay clientes. Crea el primero con «Nuevo cliente».' }}</p>
+                <p class="text-sm text-muted">{{ $search ? 'Ninguna empresa coincide con la búsqueda.' : 'Aún no hay empresas. Crea el primero con «Nueva empresa».' }}</p>
             </div>
         @endforelse
     </div>

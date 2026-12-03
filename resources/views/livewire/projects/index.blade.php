@@ -4,7 +4,6 @@ use App\Enums\ProjectStatus;
 use App\Enums\TaskStatus;
 use App\Models\Client;
 use App\Models\Project;
-use App\Support\Tenancy;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -50,7 +49,7 @@ new #[Layout('layouts.app')] class extends Component
     }
 
     /**
-     * Proyectos filtrados, agrupados por cliente.
+     * Proyectos filtrados, agrupados por empresa (cliente).
      *
      * @return \Illuminate\Support\Collection<int, Collection<int, Project>>
      */
@@ -112,13 +111,11 @@ new #[Layout('layouts.app')] class extends Component
         $this->authorize('projects.manage');
 
         $this->key = mb_strtoupper(trim($this->key));
-        $companyId = app(Tenancy::class)->id();
-
         $data = $this->validate([
-            'client_id' => ['required', Rule::exists('clients', 'id')->where('company_id', $companyId)],
+            'client_id' => ['required', Rule::exists('clients', 'id')],
             'name' => ['required', 'string', 'max:255'],
             'key' => ['required', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/',
-                Rule::unique('projects', 'key')->where('company_id', $companyId)->ignore($this->editingId)],
+                Rule::unique('projects', 'key')->ignore($this->editingId)],
             'description' => ['nullable', 'string', 'max:5000'],
             'status' => ['required', Rule::enum(ProjectStatus::class)],
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
@@ -157,11 +154,11 @@ new #[Layout('layouts.app')] class extends Component
         <div>
             <p class="eyebrow">Trabajo</p>
             <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Proyectos</h2>
-            <p class="text-sm text-muted">Agrupados por cliente. Entra a uno para ver su tablero.</p>
+            <p class="text-sm text-muted">Agrupados por empresa. Entra a uno para ver su tablero.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <select wire:model.live="clientFilter" class="select w-48">
-                <option value="">Todos los clientes</option>
+                <option value="">Todas las empresas</option>
                 @foreach ($this->clients as $client)
                     <option value="{{ $client->id }}">{{ $client->name }}</option>
                 @endforeach
@@ -190,12 +187,12 @@ new #[Layout('layouts.app')] class extends Component
             <h3 class="font-semibold text-slate-800 dark:text-slate-100">{{ $editingId ? 'Editar proyecto' : 'Nuevo proyecto' }}</h3>
             @if ($this->clients->isEmpty())
                 <p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                    Primero da de alta un cliente en <a href="{{ route('clients.index') }}" wire:navigate class="font-semibold underline">Clientes</a>.
+                    Primero da de alta una empresa en <a href="{{ route('clients.index') }}" wire:navigate class="font-semibold underline">Empresas</a>.
                 </p>
             @endif
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
                 <div class="sm:col-span-2">
-                    <label class="label">Cliente</label>
+                    <label class="label">Empresa</label>
                     <select wire:model="client_id" class="select">
                         <option value="">— Selecciona —</option>
                         @foreach ($this->clients as $client)

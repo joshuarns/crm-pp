@@ -6,7 +6,7 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
-/** Usuario demo de la empresa (administrador). Solo para desarrollo. */
+/** Usuario demo (administrador). Solo para desarrollo. */
 class DemoUsersSeeder extends Seeder
 {
     public const USERS = [
