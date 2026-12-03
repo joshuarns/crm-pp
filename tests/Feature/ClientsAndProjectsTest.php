@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Client;
 use App\Models\Project;
+use App\Models\Task;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
@@ -34,6 +35,45 @@ class ClientsAndProjectsTest extends TestCase
             ->set('name', 'X')
             ->call('save')
             ->assertForbidden();
+    }
+
+    public function test_coordinator_deletes_company_with_its_projects_and_tasks(): void
+    {
+        $user = $this->userWithRole('coordinador');
+        $client = Client::factory()->create(['name' => 'Mantelek']);
+        $project = Project::factory()->for($client)->create();
+        $task = Task::factory()->for($project)->create();
+        $other = Client::factory()->create();
+
+        $component = Volt::actingAs($user)->test('clients.index')
+            ->call('confirmDelete', $client->id)
+            ->set('deleteConfirm', 'Otro nombre')
+            ->call('destroy')
+            ->assertHasErrors('deleteConfirm');
+
+        $this->assertDatabaseHas('clients', ['id' => $client->id]);
+
+        $component->set('deleteConfirm', 'Mantelek')
+            ->call('destroy')
+            ->assertHasNoErrors()
+            ->assertSet('deletingId', null);
+
+        $this->assertDatabaseMissing('clients', ['id' => $client->id]);
+        $this->assertDatabaseMissing('projects', ['id' => $project->id]);
+        $this->assertDatabaseMissing('tasks', ['id' => $task->id]);
+        $this->assertDatabaseHas('clients', ['id' => $other->id]);
+    }
+
+    public function test_colaborador_cannot_delete_companies(): void
+    {
+        $user = $this->userWithRole('colaborador');
+        $client = Client::factory()->create();
+
+        Volt::actingAs($user)->test('clients.index')
+            ->call('confirmDelete', $client->id)
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('clients', ['id' => $client->id]);
     }
 
     public function test_project_creation_suggests_key_and_redirects_to_board(): void

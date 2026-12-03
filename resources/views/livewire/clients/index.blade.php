@@ -107,6 +107,49 @@ new #[Layout('layouts.app')] class extends Component
         $client->update(['active' => ! $client->active]);
     }
 
+    // --- Eliminar empresa (destructivo: borra sus proyectos y tareas en cascada) ---
+    public ?int $deletingId = null;
+
+    public string $deleteConfirm = '';
+
+    public function confirmDelete(int $id): void
+    {
+        $this->authorize('clients.manage');
+
+        $this->deletingId = Client::findOrFail($id)->id;
+        $this->deleteConfirm = '';
+        $this->resetErrorBag('deleteConfirm');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->reset('deletingId', 'deleteConfirm');
+    }
+
+    public function destroy(): void
+    {
+        $this->authorize('clients.manage');
+
+        $client = Client::findOrFail($this->deletingId);
+        $this->resetErrorBag('deleteConfirm');
+
+        if (trim($this->deleteConfirm) !== $client->name) {
+            $this->addError('deleteConfirm', 'El nombre no coincide. Escríbelo exactamente para confirmar.');
+
+            return;
+        }
+
+        $name = $client->name;
+        $client->delete(); // cascada: proyectos, tareas, comentarios e historial
+
+        if ($this->editingId === $client->id) {
+            $this->resetForm();
+        }
+
+        $this->reset('deletingId', 'deleteConfirm');
+        session()->flash('status', "Empresa «{$name}» eliminada.");
+    }
+
     private function resetForm(): void
     {
         $this->reset(['showForm', 'editingId', 'name', 'contact_name', 'email', 'phone', 'notes']);
@@ -195,6 +238,9 @@ new #[Layout('layouts.app')] class extends Component
                             <button wire:click="toggle({{ $client->id }})" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" title="{{ $client->active ? 'Desactivar' : 'Activar' }}">
                                 <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="{{ $client->active ? 'M18.4 18.4A9 9 0 015.6 5.6m12.8 12.8A9 9 0 005.6 5.6m12.8 12.8L5.6 5.6' : 'M5 13l4 4L19 7' }}"/></svg>
                             </button>
+                            <button wire:click="confirmDelete({{ $client->id }})" class="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400" title="Eliminar">
+                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-7 0v12a1 1 0 001 1h6a1 1 0 001-1V7"/></svg>
+                            </button>
                         </div>
                     @endcan
                 </div>
@@ -221,8 +267,40 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         @empty
             <div class="card col-span-full p-12 text-center">
-                <p class="text-sm text-muted">{{ $search ? 'Ninguna empresa coincide con la búsqueda.' : 'Aún no hay empresas. Crea el primero con «Nueva empresa».' }}</p>
+                <p class="text-sm text-muted">{{ $search ? 'Ninguna empresa coincide con la búsqueda.' : 'Aún no hay empresas. Crea la primera con «Nueva empresa».' }}</p>
             </div>
         @endforelse
     </div>
+
+    {{-- Modal: eliminar empresa (escribir el nombre para confirmar) --}}
+    @if ($deletingId)
+        @php($del = \App\Models\Client::withCount(['projects', 'tasks'])->find($deletingId))
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="cancelDelete"></div>
+            <div class="relative w-full max-w-md card p-6">
+                <div class="flex items-center gap-3">
+                    <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.3 4.3L2.6 18a1.5 1.5 0 001.3 2.2h16.2a1.5 1.5 0 001.3-2.2L13.7 4.3a1.5 1.5 0 00-2.6 0z"/></svg>
+                    </span>
+                    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Eliminar empresa</h3>
+                </div>
+                <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">
+                    Vas a eliminar <strong>{{ $del?->name }}</strong> junto con sus
+                    <strong>{{ $del?->projects_count }}</strong> proyectos y <strong>{{ $del?->tasks_count }}</strong> tareas
+                    (con sus comentarios e historial).
+                    <span class="font-medium text-red-600 dark:text-red-400">Esta acción no se puede deshacer.</span>
+                    Si solo quieres ocultarla, mejor desactívala.
+                </p>
+                <div class="mt-4">
+                    <label class="label">Escribe «{{ $del?->name }}» para confirmar</label>
+                    <input type="text" wire:model="deleteConfirm" class="input" autocomplete="off" wire:keydown.enter="destroy">
+                    @error('deleteConfirm') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                <div class="mt-5 flex justify-end gap-2">
+                    <button type="button" wire:click="cancelDelete" class="btn-secondary">Cancelar</button>
+                    <button type="button" wire:click="destroy" class="btn-danger">Eliminar definitivamente</button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
