@@ -17,7 +17,6 @@ class ClientFactory extends Factory
     {
         return [
             'name' => fake()->company(),
-            'contact_name' => fake()->name(),
             'email' => fake()->safeEmail(),
             'phone' => fake()->numerify('55########'),
             'color' => fake()->randomElement(['#4f46e5', '#0891b2', '#db2777', '#ea580c', '#16a34a']),

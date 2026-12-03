@@ -41,6 +41,16 @@ class Client extends Model
         return $this->hasMany(Project::class);
     }
 
+    public function contacts(): HasMany
+    {
+        return $this->hasMany(ClientContact::class)->orderByDesc('is_primary')->orderBy('name');
+    }
+
+    public function links(): HasMany
+    {
+        return $this->hasMany(ClientLink::class)->orderBy('label');
+    }
+
     public function tasks(): HasManyThrough
     {
         return $this->hasManyThrough(Task::class, Project::class);

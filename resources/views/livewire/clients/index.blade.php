@@ -19,8 +19,6 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $name = '';
 
-    public string $contact_name = '';
-
     public string $email = '';
 
     public string $phone = '';
@@ -37,6 +35,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         return Client::query()
             ->when($this->search !== '', fn ($query) => $query->where('name', 'like', "%{$this->search}%"))
+            ->with(['contacts' => fn ($query) => $query->where('is_primary', true)])
             ->withCount([
                 'projects',
                 'tasks as open_tasks_count' => fn ($query) => $query->whereIn('tasks.status', TaskStatus::openValues()),
@@ -60,7 +59,6 @@ new #[Layout('layouts.app')] class extends Component
 
         $this->editingId = $client->id;
         $this->name = $client->name;
-        $this->contact_name = (string) $client->contact_name;
         $this->email = (string) $client->email;
         $this->phone = (string) $client->phone;
         $this->notes = (string) $client->notes;
@@ -79,7 +77,6 @@ new #[Layout('layouts.app')] class extends Component
 
         $data = $this->validate([
             'name' => ['required', 'string', 'max:255'],
-            'contact_name' => ['nullable', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
             'phone' => ['nullable', 'string', 'max:40'],
             'notes' => ['nullable', 'string', 'max:5000'],
@@ -152,7 +149,7 @@ new #[Layout('layouts.app')] class extends Component
 
     private function resetForm(): void
     {
-        $this->reset(['showForm', 'editingId', 'name', 'contact_name', 'email', 'phone', 'notes']);
+        $this->reset(['showForm', 'editingId', 'name', 'email', 'phone', 'notes']);
         $this->color = '#4f46e5';
         $this->resetErrorBag();
     }
@@ -193,22 +190,19 @@ new #[Layout('layouts.app')] class extends Component
                     <label class="label">Color</label>
                     <input type="color" wire:model="color" class="h-10 w-full rounded border-slate-300 dark:border-slate-700">
                 </div>
-                <div class="sm:col-span-2">
-                    <label class="label">Contacto</label>
-                    <input type="text" wire:model="contact_name" class="input">
-                </div>
-                <div class="sm:col-span-2">
-                    <label class="label">Correo</label>
+                <div class="sm:col-span-3">
+                    <label class="label">Correo general</label>
                     <input type="email" wire:model="email" class="input">
                     @error('email') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
-                <div class="sm:col-span-2">
-                    <label class="label">Teléfono</label>
+                <div class="sm:col-span-3">
+                    <label class="label">Teléfono general</label>
                     <input type="text" wire:model="phone" class="input">
                 </div>
                 <div class="sm:col-span-6">
                     <label class="label">Notas</label>
                     <textarea wire:model="notes" rows="2" class="textarea"></textarea>
+                    <p class="mt-1 text-xs text-muted">Contactos y enlaces (sitio, redes, manual de marca) se agregan en la ficha de la empresa.</p>
                 </div>
             </div>
             <div class="flex gap-2">
@@ -224,8 +218,9 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="flex items-start gap-3">
                     <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-sm font-bold text-white" style="background: {{ $client->color }}">{{ $client->initials() }}</span>
                     <div class="min-w-0 flex-1">
-                        <p class="truncate font-semibold text-slate-900 dark:text-slate-100">{{ $client->name }}</p>
-                        <p class="truncate text-xs text-muted">{{ $client->contact_name ?: 'Sin contacto' }}{{ $client->email ? ' · '.$client->email : '' }}</p>
+                        <a href="{{ route('clients.show', $client) }}" wire:navigate class="block truncate font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">{{ $client->name }}</a>
+                        @php($primary = $client->contacts->first())
+                        <p class="truncate text-xs text-muted">{{ $primary?->name ?: 'Sin contacto' }}{{ $client->email ? ' · '.$client->email : '' }}</p>
                         @unless ($client->active)
                             <span class="badge-neutral mt-1">Inactivo</span>
                         @endunless
@@ -261,8 +256,9 @@ new #[Layout('layouts.app')] class extends Component
                 </div>
 
                 <div class="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                    <a href="{{ route('projects.index', ['cliente' => $client->id]) }}" wire:navigate class="btn-secondary btn-sm">Ver proyectos</a>
-                    <a href="{{ route('tasks.index', ['cliente' => $client->id]) }}" wire:navigate class="btn-ghost btn-sm">Ver pendientes</a>
+                    <a href="{{ route('clients.show', $client) }}" wire:navigate class="btn-secondary btn-sm">Ver ficha</a>
+                    <a href="{{ route('projects.index', ['cliente' => $client->id]) }}" wire:navigate class="btn-ghost btn-sm">Proyectos</a>
+                    <a href="{{ route('tasks.index', ['cliente' => $client->id]) }}" wire:navigate class="btn-ghost btn-sm">Pendientes</a>
                 </div>
             </div>
         @empty

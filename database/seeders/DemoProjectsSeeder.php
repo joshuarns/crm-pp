@@ -54,7 +54,8 @@ class DemoProjectsSeeder extends Seeder
 
         $i = 0;
         foreach ($data as [$clientName, $color, $projects]) {
-            $client = Client::create(['name' => $clientName, 'color' => $color, 'contact_name' => 'Contacto '.$clientName]);
+            $client = Client::create(['name' => $clientName, 'color' => $color]);
+            $client->contacts()->create(['name' => 'Contacto '.$clientName, 'position' => 'Gerente de marketing', 'is_primary' => true]);
 
             foreach ($projects as [$projectName, $key, $tasks]) {
                 $project = $client->projects()->create([
