@@ -243,7 +243,7 @@ new #[Layout('layouts.app')] class extends Component
         <div>
             <p class="eyebrow">Trabajo</p>
             <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Proyectos</h2>
-            <p class="text-sm text-muted">Agrupados por empresa. Entra a uno para ver su tablero.</p>
+            <p class="text-sm text-muted">Agrupados por empresa. Entra a uno para ver y marcar sus etapas.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <select wire:model.live="clientFilter" class="select w-48">
@@ -302,7 +302,7 @@ new #[Layout('layouts.app')] class extends Component
                                 <span class="font-semibold">{{ count($selectedType->stageTitles()) }} etapas que se precargan:</span> {{ implode(' → ', $selectedType->stageTitles()) }}
                             </p>
                         @endif
-                        <p class="mt-1 text-xs text-muted">Cada etapa se crea como tarea en el tablero del proyecto, lista para asignarla a un colaborador.
+                        <p class="mt-1 text-xs text-muted">Las etapas se cargan en el proyecto, listas para asignarlas a un colaborador. Sus fechas se calculan con los días de cada etapa desde la fecha de inicio (o desde hoy).
                             @can('projects.manage') <a href="{{ route('settings.project-types') }}" wire:navigate class="underline">Administrar tipos</a>@endcan
                         </p>
                         @error('template_id') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
@@ -354,9 +354,9 @@ new #[Layout('layouts.app')] class extends Component
                     <input type="color" wire:model="color" class="h-10 w-full rounded border-slate-300 dark:border-slate-700">
                 </div>
             </div>
-            <p class="text-xs text-muted">La clave se usa para numerar las tareas: <strong>{{ $key ?: 'WEB' }}-1</strong>, <strong>{{ $key ?: 'WEB' }}-2</strong>…</p>
+            <p class="text-xs text-muted">La clave es un código corto para identificar las etapas: <strong>{{ $key ?: 'WEB' }}-1</strong>, <strong>{{ $key ?: 'WEB' }}-2</strong>…</p>
             <div class="flex gap-2">
-                <button type="submit" class="btn-primary">{{ $editingId ? 'Guardar' : 'Crear y abrir tablero' }}</button>
+                <button type="submit" class="btn-primary">{{ $editingId ? 'Guardar' : 'Crear proyecto' }}</button>
                 <button type="button" wire:click="cancel" class="btn-ghost">Cancelar</button>
                 @if ($editingId)
                     <button type="button" wire:click="confirmDelete({{ $editingId }})" class="btn-ghost ml-auto text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">Eliminar proyecto</button>
@@ -395,7 +395,7 @@ new #[Layout('layouts.app')] class extends Component
 
                                 <div class="mt-auto pt-4">
                                     <div class="flex items-center justify-between text-xs text-muted">
-                                        <span>{{ $project->done_tasks_count }}/{{ $project->tasks_count }} tareas</span>
+                                        <span>{{ $project->done_tasks_count }}/{{ $project->tasks_count }} etapas</span>
                                         <span class="font-semibold text-slate-700 dark:text-slate-200">{{ $project->progress() }}%</span>
                                     </div>
                                     <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">

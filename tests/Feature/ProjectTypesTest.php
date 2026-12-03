@@ -38,7 +38,7 @@ class ProjectTypesTest extends TestCase
             ->assertCount('stages', 3)
             ->set('newStage', 'publicación')
             ->call('addStage')
-            ->set('stages.1.due_offset', '3')
+            ->set('stages.1.duration', '3')
             ->call('moveStage', 3, -1) // publicación antes que contenidos
             ->call('save')
             ->assertHasNoErrors()
@@ -47,8 +47,8 @@ class ProjectTypesTest extends TestCase
 
         $type = ProjectTemplate::sole();
         $this->assertSame(['Cotización', 'Aprobación', 'Publicación', 'Contenidos'], $type->stageTitles());
-        $this->assertSame(3, $type->tasks[1]['due_offset']);
-        $this->assertNull($type->tasks[0]['due_offset']);
+        $this->assertSame(3, $type->tasks[1]['duration']);
+        $this->assertNull($type->tasks[0]['duration']);
     }
 
     public function test_stages_are_unlimited(): void
@@ -99,7 +99,7 @@ class ProjectTypesTest extends TestCase
         Volt::actingAs($user)->test('settings.project-types')
             ->call('edit', $type->id)
             ->assertSet('name', 'SEO')
-            ->assertSet('stages.0.due_offset', '5')
+            ->assertSet('stages.0.duration', '5')
             ->set('stages.0.title', 'Auditoría técnica')
             ->call('removeStage', 1)
             ->call('save')

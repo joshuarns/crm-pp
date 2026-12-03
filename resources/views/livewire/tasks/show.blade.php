@@ -120,7 +120,7 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->authorize('tasks.manage');
 
-        $this->validate(['newSubtask' => ['required', 'string', 'max:255']], [], ['newSubtask' => 'subtarea']);
+        $this->validate(['newSubtask' => ['required', 'string', 'max:255']], [], ['newSubtask' => 'paso']);
 
         $this->task->subtasks()->create(['title' => trim($this->newSubtask)]);
 
@@ -136,7 +136,7 @@ new #[Layout('layouts.app')] class extends Component
         $subtask->update(['done' => ! $subtask->done]);
 
         if ($subtask->done) {
-            $this->task->logEvent("completó la subtarea «{$subtask->title}»");
+            $this->task->logEvent("completó el paso «{$subtask->title}»");
             unset($this->timeline);
         }
 
@@ -304,6 +304,46 @@ new #[Layout('layouts.app')] class extends Component
         $this->redirectRoute('projects.show', $project, navigate: true);
     }
 
+    /**
+     * Lugar de la tarea entre las etapas de su proyecto, con la anterior y la siguiente.
+     *
+     * @return array{index: int, total: int, done: int, previous: ?Task, next: ?Task}
+     */
+    #[Computed]
+    public function stage(): array
+    {
+        $stages = $this->task->project->tasks()->with('assignee')->stageOrder()->get();
+        $index = $stages->search(fn (Task $stage) => $stage->id === $this->task->id);
+
+        return [
+            'index' => $index + 1,
+            'total' => $stages->count(),
+            'done' => $stages->where('status', TaskStatus::Done)->count(),
+            'previous' => $stages->get($index - 1),
+            'next' => $stages->get($index + 1),
+        ];
+    }
+
+    /**
+     * Termina la etapa (o la reabre). Al terminarla se avisa a quien sigue.
+     */
+    public function completeStage(): void
+    {
+        $this->authorize('tasks.manage');
+
+        $done = $this->task->status !== TaskStatus::Done;
+        $this->task->update(['status' => $done ? TaskStatus::Done : TaskStatus::Todo]);
+        $this->fillFromTask();
+        unset($this->stage);
+
+        $next = $this->stage['next'];
+        $this->dispatch('toast', message: match (true) {
+            ! $done => 'Etapa reabierta.',
+            $next?->assignee && $next->assignee->id !== auth()->id() => "Etapa terminada. Avisamos a {$next->assignee->name} que sigue.",
+            default => 'Etapa terminada.',
+        });
+    }
+
     private function fillFromTask(): void
     {
         $this->title = $this->task->title;
@@ -324,6 +364,48 @@ new #[Layout('layouts.app')] class extends Component
         <span>/</span>
         <span class="font-semibold text-slate-700 dark:text-slate-200">{{ $task->key() }}</span>
     </nav>
+
+    {{-- Lugar en el proyecto: etapa N de M, anterior/siguiente y terminar --}}
+    @php($stage = $this->stage)
+    @php($isDone = $task->status === TaskStatus::Done)
+    <div class="card mt-4 flex flex-wrap items-center gap-4 p-4">
+        <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold text-slate-900 dark:text-white">
+                Etapa {{ $stage['index'] }} de {{ $stage['total'] }}
+                <span class="font-normal text-muted">· {{ $task->project->name }} · {{ $task->project->client->name }}</span>
+            </p>
+            <div class="mt-2 flex items-center gap-2">
+                <div class="h-1.5 w-40 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div class="h-full rounded-full bg-emerald-500" style="width: {{ $stage['total'] ? round($stage['done'] * 100 / $stage['total']) : 0 }}%"></div>
+                </div>
+                <span class="text-xs text-muted">{{ $stage['done'] }}/{{ $stage['total'] }} terminadas</span>
+            </div>
+            <p class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                @if ($stage['previous'])
+                    <a href="{{ route('tasks.show', $stage['previous']) }}" wire:navigate class="text-muted hover:text-brand-700 dark:hover:text-brand-300">← Anterior: {{ $stage['previous']->title }}</a>
+                @endif
+                @if ($stage['next'])
+                    <a href="{{ route('tasks.show', $stage['next']) }}" wire:navigate class="text-muted hover:text-brand-700 dark:hover:text-brand-300">
+                        Siguiente: {{ $stage['next']->title }}{{ $stage['next']->assignee ? ' ('.$stage['next']->assignee->name.')' : '' }} →
+                    </a>
+                @endif
+            </p>
+        </div>
+        @can('tasks.manage')
+            @if ($isDone)
+                <div class="flex items-center gap-3">
+                    <span class="badge-success">✓ Terminada{{ $task->completed_at ? ' el '.$task->completed_at->translatedFormat('d M') : '' }}</span>
+                    <button wire:click="completeStage" class="btn-ghost btn-sm">Reabrir</button>
+                </div>
+            @else
+                @php($nextPerson = $stage['next']?->assignee)
+                <button wire:click="completeStage" class="btn-primary">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    {{ $nextPerson && $nextPerson->id !== auth()->id() ? 'Terminar etapa y avisar a '.Str::before($nextPerson->name, ' ') : 'Terminar etapa' }}
+                </button>
+            @endif
+        @endcan
+    </div>
 
     <div class="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {{-- Columna principal: título, descripción y actividad --}}
@@ -356,13 +438,13 @@ new #[Layout('layouts.app')] class extends Component
                 @endif
             </div>
 
-            {{-- Subtareas --}}
+            {{-- Pasos (subtareas) --}}
             @php($subtasks = $this->subtasks)
             @php($doneCount = $subtasks->where('done', true)->count())
             @php($canManage = auth()->user()->can('tasks.manage'))
             <div class="card p-6">
                 <div class="flex items-center justify-between gap-3">
-                    <h3 class="font-semibold text-slate-800 dark:text-slate-100">Subtareas</h3>
+                    <h3 class="font-semibold text-slate-800 dark:text-slate-100">Pasos</h3>
                     @if ($subtasks->isNotEmpty())
                         <span class="text-xs font-semibold {{ $doneCount === $subtasks->count() ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted' }}">{{ $doneCount }}/{{ $subtasks->count() }}</span>
                     @endif
@@ -404,12 +486,12 @@ new #[Layout('layouts.app')] class extends Component
                 </ul>
 
                 @if ($subtasks->isEmpty() && ! $canManage)
-                    <p class="mt-2 text-sm text-muted">Sin subtareas.</p>
+                    <p class="mt-2 text-sm text-muted">Sin pasos. Divide la etapa en pasos para llevar el control.</p>
                 @endif
 
                 @if ($canManage)
                     <form wire:submit="addSubtask" class="mt-2 flex gap-2">
-                        <input type="text" wire:model="newSubtask" maxlength="255" placeholder="Agregar subtarea… (Enter)" class="input flex-1 text-sm">
+                        <input type="text" wire:model="newSubtask" maxlength="255" placeholder="Agregar paso… (Enter)" class="input flex-1 text-sm">
                         <button type="submit" class="btn-secondary btn-sm">Agregar</button>
                     </form>
                     @error('newSubtask') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
@@ -611,7 +693,7 @@ new #[Layout('layouts.app')] class extends Component
             @can('tasks.delete')
                 <div class="card p-5">
                     @if ($confirmingDelete)
-                        <p class="text-sm text-slate-700 dark:text-slate-300">¿Eliminar <strong>{{ $task->key() }}</strong> con sus comentarios, subtareas y adjuntos? No se puede deshacer.</p>
+                        <p class="text-sm text-slate-700 dark:text-slate-300">¿Eliminar <strong>{{ $task->key() }}</strong> con sus comentarios, pasos y adjuntos? No se puede deshacer.</p>
                         <div class="mt-3 flex gap-2">
                             <button wire:click="delete" class="btn-danger btn-sm">Sí, eliminar</button>
                             <button wire:click="$set('confirmingDelete', false)" class="btn-ghost btn-sm">Cancelar</button>

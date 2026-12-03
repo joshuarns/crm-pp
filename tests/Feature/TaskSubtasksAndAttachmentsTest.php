@@ -49,7 +49,7 @@ class TaskSubtasksAndAttachmentsTest extends TestCase
         $component->call('toggleSubtask', $first->id)->assertSee('1/2');
         $this->assertTrue($first->fresh()->done);
         $this->assertNotNull($first->fresh()->completed_at);
-        $this->assertDatabaseHas('task_events', ['task_id' => $task->id, 'description' => 'completó la subtarea «Diseñar home»']);
+        $this->assertDatabaseHas('task_events', ['task_id' => $task->id, 'description' => 'completó el paso «Diseñar home»']);
 
         $component->call('toggleSubtask', $first->id);
         $this->assertFalse($first->fresh()->done);

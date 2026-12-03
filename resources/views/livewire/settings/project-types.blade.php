@@ -51,11 +51,20 @@ new #[Layout('layouts.app')] class extends Component
         $this->name = $type->name;
         $this->description = (string) $type->description;
         $this->color = $type->color;
-        $this->stages = array_map(fn (array $item) => [
-            ...$item,
-            'title' => (string) ($item['title'] ?? ''),
-            'due_offset' => isset($item['due_offset']) ? (string) $item['due_offset'] : '',
-        ], $type->tasks ?? []);
+        // Tipos antiguos guardaban «días desde el inicio»: se convierten a duración.
+        $previous = 0;
+        $this->stages = array_map(function (array $item) use (&$previous) {
+            $duration = $item['duration'] ?? null;
+
+            if ($duration === null && isset($item['due_offset'])) {
+                $duration = max(0, (int) $item['due_offset'] - $previous);
+                $previous = max($previous, (int) $item['due_offset']);
+            }
+
+            unset($item['due_offset']);
+
+            return [...$item, 'title' => (string) ($item['title'] ?? ''), 'duration' => $duration === null ? '' : (string) $duration];
+        }, $type->tasks ?? []);
         $this->showForm = true;
     }
 
@@ -71,7 +80,7 @@ new #[Layout('layouts.app')] class extends Component
             ->map(fn (string $title) => mb_strtoupper(mb_substr($title, 0, 1)).mb_substr($title, 1));
 
         foreach ($titles as $title) {
-            $this->stages[] = ['title' => mb_substr($title, 0, 255), 'due_offset' => ''];
+            $this->stages[] = ['title' => mb_substr($title, 0, 255), 'duration' => ''];
         }
 
         $this->newStage = '';
@@ -106,12 +115,13 @@ new #[Layout('layouts.app')] class extends Component
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'stages' => ['required', 'array', 'min:1'],
             'stages.*.title' => ['required', 'string', 'max:255'],
-            'stages.*.due_offset' => ['nullable', 'integer', 'between:-3650,3650'],
+            'stages.*.duration' => ['nullable', 'integer', 'between:0,365'],
         ], [
             'stages.required' => 'Agrega al menos una etapa.',
             'stages.min' => 'Agrega al menos una etapa.',
             'stages.*.title.required' => 'Cada etapa necesita un nombre.',
-            'stages.*.due_offset.integer' => 'Los días deben ser un número entero.',
+            'stages.*.duration.integer' => 'La duración debe ser un número de días.',
+            'stages.*.duration.between' => 'La duración debe estar entre 0 y 365 días.',
         ], ['name' => 'nombre']);
 
         $tasks = array_map(fn (array $stage) => [
@@ -119,7 +129,7 @@ new #[Layout('layouts.app')] class extends Component
             'description' => $stage['description'] ?? null,
             'type' => $stage['type'] ?? 'task',
             'priority' => $stage['priority'] ?? 'medium',
-            'due_offset' => ($stage['due_offset'] ?? '') === '' || $stage['due_offset'] === null ? null : (int) $stage['due_offset'],
+            'duration' => ($stage['duration'] ?? '') === '' || $stage['duration'] === null ? null : (int) $stage['duration'],
             'subtasks' => array_values($stage['subtasks'] ?? []),
         ], $this->stages);
 
@@ -228,8 +238,12 @@ new #[Layout('layouts.app')] class extends Component
                             <li wire:key="stage-{{ $i }}-{{ md5($stage['title'] ?? '') }}" class="flex items-center gap-2 px-3 py-2">
                                 <span class="w-6 shrink-0 text-right text-xs font-semibold text-muted">{{ $i + 1 }}.</span>
                                 <input type="text" wire:model="stages.{{ $i }}.title" class="input flex-1 py-1.5" aria-label="Nombre de la etapa {{ $i + 1 }}">
+                                <label class="flex shrink-0 items-center gap-1.5 text-xs text-muted" title="Cuántos días toma esta etapa (opcional)">
+                                    <input type="number" min="0" max="365" wire:model.live.debounce.400ms="stages.{{ $i }}.duration" class="input w-16 py-1.5 text-center" placeholder="—" aria-label="Días de la etapa {{ $i + 1 }}">
+                                    días
+                                </label>
                                 @if (! empty($stage['subtasks']))
-                                    <span class="badge-neutral shrink-0" title="{{ implode(', ', $stage['subtasks']) }}">{{ count($stage['subtasks']) }} subtareas</span>
+                                    <span class="badge-neutral shrink-0" title="{{ implode(', ', $stage['subtasks']) }}">{{ count($stage['subtasks']) }} pasos</span>
                                 @endif
                                 <div class="flex shrink-0 items-center">
                                     <button type="button" wire:click="moveStage({{ $i }}, -1)" @disabled($i === 0) class="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800" title="Subir">
@@ -244,6 +258,7 @@ new #[Layout('layouts.app')] class extends Component
                                 </div>
                             </li>
                             @error("stages.$i.title") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
+                            @error("stages.$i.duration") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
                         @endforeach
                     </ol>
                 @endif
@@ -254,7 +269,13 @@ new #[Layout('layouts.app')] class extends Component
                     <button type="button" wire:click="addStage" class="btn-secondary">Agregar</button>
                 </div>
                 @error('stages') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                <p class="mt-1 text-xs text-muted">Agrega todas las etapas que necesites. Al crear un proyecto de este tipo, cada etapa se vuelve una tarea que puedes asignar a un colaborador.</p>
+                @php($totalDays = collect($stages)->sum(fn ($stage) => (int) ($stage['duration'] ?? 0)))
+                <p class="mt-1 text-xs text-muted">
+                    Agrega todas las etapas que necesites. Los <strong>días</strong> son opcionales: al crear el proyecto, cada etapa vence sumando sus días a la anterior, a partir de la fecha de inicio.
+                    @if ($totalDays > 0)
+                        <span class="font-semibold text-slate-700 dark:text-slate-200">Duración total: {{ $totalDays }} {{ $totalDays === 1 ? 'día' : 'días' }}.</span>
+                    @endif
+                </p>
             </div>
 
             <div class="flex gap-2">
@@ -284,7 +305,12 @@ new #[Layout('layouts.app')] class extends Component
                             <p class="mt-0.5 text-xs text-muted">{{ $type->taskCount() }} {{ $type->taskCount() === 1 ? 'etapa' : 'etapas' }} · {{ $type->projects_count }} {{ $type->projects_count === 1 ? 'proyecto' : 'proyectos' }}</p>
                         </td>
                         <td class="px-4 py-3 text-slate-600 dark:text-slate-400">{{ $type->description ?: '—' }}</td>
-                        <td class="px-4 py-3 text-slate-700 dark:text-slate-300">{{ implode(' → ', $type->stageTitles()) }}</td>
+                        <td class="px-4 py-3 text-slate-700 dark:text-slate-300">
+                            {{ implode(' → ', $type->stageTitles()) }}
+                            @if ($type->totalDays())
+                                <p class="mt-1 text-xs text-muted">Duración total: {{ $type->totalDays() }} días</p>
+                            @endif
+                        </td>
                         <td class="px-4 py-3">
                             <div class="flex items-center justify-end gap-0.5">
                                 <button wire:click="moveType({{ $type->id }}, -1)" @disabled($loop->first) class="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800" title="Subir">

@@ -119,7 +119,7 @@ new class extends Component
             <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="close"></div>
             <form wire:submit="save" class="card relative w-full max-w-2xl space-y-4 p-6">
                 <div class="flex items-center justify-between">
-                    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Nueva tarea</h3>
+                    <h3 class="text-lg font-bold text-slate-900 dark:text-white">{{ $fixedProjectId ? 'Nueva etapa' : 'Nueva tarea' }}</h3>
                     <button type="button" wire:click="close" class="btn-ghost p-1.5" aria-label="Cerrar">
                         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
                     </button>
@@ -195,7 +195,7 @@ new class extends Component
 
                 <div class="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
                     <button type="button" wire:click="close" class="btn-ghost">Cancelar</button>
-                    <button type="submit" class="btn-primary">Crear tarea</button>
+                    <button type="submit" class="btn-primary">{{ $fixedProjectId ? 'Crear etapa' : 'Crear tarea' }}</button>
                 </div>
             </form>
         </div>

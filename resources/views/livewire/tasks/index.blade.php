@@ -108,6 +108,14 @@ new #[Layout('layouts.app')] class extends Component
     {
         return $this->query()
             ->with(['project.client', 'assignee'])
+            // Etapa N de M dentro de su proyecto.
+            ->addSelect([
+                'stage_index' => Task::from('tasks as s')->selectRaw('count(*)')
+                    ->whereColumn('s.project_id', 'tasks.project_id')
+                    ->where(fn ($query) => $query->whereColumn('s.stage_position', '<', 'tasks.stage_position')
+                        ->orWhere(fn ($query) => $query->whereColumn('s.stage_position', 'tasks.stage_position')->whereColumn('s.id', '<=', 'tasks.id'))),
+                'stage_total' => Task::from('tasks as s')->selectRaw('count(*)')->whereColumn('s.project_id', 'tasks.project_id'),
+            ])
             // Vencidas y con fecha primero, luego por prioridad.
             ->orderByRaw('CASE WHEN tasks.due_on IS NULL THEN 1 ELSE 0 END')
             ->orderBy('tasks.due_on')
@@ -370,7 +378,7 @@ new #[Layout('layouts.app')] class extends Component
                         </td>
                         <td class="px-4 py-3">
                             <a href="{{ route('tasks.show', $task) }}" wire:navigate class="font-medium text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">{{ $task->title }}</a>
-                            <p class="text-xs text-muted">{{ $task->key() }} · <span class="{{ $task->type->color() }}">{{ $task->type->label() }}</span></p>
+                            <p class="text-xs text-muted">Etapa {{ $task->stage_index }}/{{ $task->stage_total }} · {{ $task->key() }}</p>
                         </td>
                         <td class="px-4 py-3">
                             <div class="flex items-center gap-2">

@@ -33,9 +33,10 @@ class TaskNotifier
     {
         $next = Task::query()
             ->where('project_id', $task->project_id)
-            ->where('number', '>', $task->number)
+            ->where(fn ($query) => $query->where('stage_position', '>', $task->stage_position)
+                ->orWhere(fn ($query) => $query->where('stage_position', $task->stage_position)->where('id', '>', $task->id)))
             ->open()
-            ->orderBy('number')
+            ->stageOrder()
             ->with('assignee')
             ->first();
 

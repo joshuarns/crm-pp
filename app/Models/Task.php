@@ -45,6 +45,8 @@ class Task extends Model
             'type' => TaskType::class,
             'due_on' => 'date',
             'completed_at' => 'datetime',
+            'stage_position' => 'integer',
+            'duration_days' => 'integer',
         ];
     }
 
@@ -52,6 +54,10 @@ class Task extends Model
     {
         static::creating(function (Task $task) {
             $task->number = (int) static::query()->where('project_id', $task->project_id)->max('number') + 1;
+
+            if (! $task->stage_position) {
+                $task->stage_position = (int) static::query()->where('project_id', $task->project_id)->max('stage_position') + 1;
+            }
             $task->reporter_id ??= auth()->id();
 
             $status = $task->status;
@@ -167,6 +173,32 @@ class Task extends Model
     public function key(): string
     {
         return ($this->project?->key ?? 'T').'-'.$this->number;
+    }
+
+    /**
+     * Número de etapa dentro del proyecto (1, 2, 3…) y total de etapas.
+     *
+     * @return array{index: int, total: int}
+     */
+    public function stagePlace(): array
+    {
+        $siblings = static::query()->where('project_id', $this->project_id);
+
+        return [
+            'index' => (clone $siblings)
+                ->where(fn ($query) => $query->where('stage_position', '<', $this->stage_position)
+                    ->orWhere(fn ($query) => $query->where('stage_position', $this->stage_position)->where('id', '<', $this->id)))
+                ->count() + 1,
+            'total' => $siblings->count(),
+        ];
+    }
+
+    /**
+     * Ordena por etapa: posición y, en empate, por creación.
+     */
+    public function scopeStageOrder(Builder $query): void
+    {
+        $query->orderBy('tasks.stage_position')->orderBy('tasks.id');
     }
 
     public function isOverdue(): bool

@@ -113,7 +113,7 @@ new #[Layout('layouts.app')] class extends Component
         return $this->project->tasks()
             ->with('assignee')
             ->withCount(['subtasks', 'subtasks as done_subtasks_count' => fn ($query) => $query->where('done', true)])
-            ->orderBy('number')
+            ->stageOrder()
             ->get();
     }
 
@@ -155,6 +155,137 @@ new #[Layout('layouts.app')] class extends Component
         $task->update(['due_on' => $date === '' ? null : $date]);
 
         unset($this->stages, $this->tasks, $this->stats);
+    }
+
+    /**
+     * Deja las posiciones de las etapas como 1, 2, 3… en su orden actual.
+     *
+     * @return list<int> IDs en orden.
+     */
+    private function normalizeStages(): array
+    {
+        $ids = $this->project->tasks()->stageOrder()->pluck('id')->all();
+
+        foreach ($ids as $index => $id) {
+            Task::whereKey($id)->where('stage_position', '!=', $index + 1)->update(['stage_position' => $index + 1]);
+        }
+
+        return $ids;
+    }
+
+    private function refreshStages(): void
+    {
+        unset($this->stages, $this->tasks, $this->stats);
+    }
+
+    /**
+     * Agrega una etapa al final o justo después de otra.
+     */
+    public function addStage(string $title, ?int $afterId = null): void
+    {
+        $this->authorize('tasks.manage');
+
+        $title = trim($title);
+        if ($title === '') {
+            return;
+        }
+
+        $position = null;
+        if ($afterId) {
+            $ids = $this->normalizeStages();
+            $index = array_search($this->project->tasks()->findOrFail($afterId)->id, $ids, true);
+            $position = $index + 2;
+            $this->project->tasks()->where('stage_position', '>=', $position)->increment('stage_position');
+        }
+
+        $this->project->tasks()->create([
+            'title' => mb_substr($title, 0, 255),
+            'stage_position' => $position,
+        ]);
+
+        $this->refreshStages();
+        $this->dispatch('toast', message: "Etapa «{$title}» agregada.");
+    }
+
+    public function moveStage(int $taskId, int $direction): void
+    {
+        $this->authorize('tasks.manage');
+
+        $ids = $this->normalizeStages();
+        $index = array_search($this->project->tasks()->findOrFail($taskId)->id, $ids, true);
+        $target = $index + ($direction < 0 ? -1 : 1);
+
+        if (! isset($ids[$target])) {
+            return;
+        }
+
+        Task::whereKey($ids[$index])->update(['stage_position' => $target + 1]);
+        Task::whereKey($ids[$target])->update(['stage_position' => $index + 1]);
+
+        $this->refreshStages();
+    }
+
+    public function renameStage(int $taskId, string $title): void
+    {
+        $this->authorize('tasks.manage');
+
+        $title = trim($title);
+        abort_if($title === '' || mb_strlen($title) > 255, 422);
+
+        $this->project->tasks()->findOrFail($taskId)->update(['title' => $title]);
+        $this->refreshStages();
+    }
+
+    public function deleteStage(int $taskId): void
+    {
+        $this->authorize('tasks.delete');
+
+        $task = $this->project->tasks()->findOrFail($taskId);
+        $task->delete();
+
+        $this->refreshStages();
+        $this->dispatch('toast', message: "Etapa «{$task->title}» eliminada.");
+    }
+
+    /**
+     * Agrega al proyecto las etapas de un tipo de proyecto.
+     */
+    public function loadType(string $typeId): void
+    {
+        $this->authorize('tasks.manage');
+
+        $type = ProjectTemplate::findOrFail((int) $typeId);
+        $count = $type->applyTo($this->project);
+
+        if (! $this->project->project_template_id) {
+            $this->project->update(['project_template_id' => $type->id]);
+            $this->project->load('type');
+        }
+
+        $this->refreshStages();
+        $this->dispatch('toast', message: "Se cargaron {$count} etapas de «{$type->name}».");
+    }
+
+    /**
+     * Recalcula en cadena las fechas de las etapas con duración.
+     */
+    public function rescheduleStages(): void
+    {
+        $this->authorize('tasks.manage');
+
+        $changed = $this->project->scheduleStages();
+
+        $this->refreshStages();
+        $this->dispatch('toast', message: $changed ? "Se actualizaron las fechas de {$changed} etapas." : 'Las fechas ya estaban al día.');
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Collection<int, ProjectTemplate>
+     */
+    #[Computed]
+    public function types(): Collection
+    {
+        return ProjectTemplate::orderBy('position')->orderBy('name')->get();
     }
 
     /**
@@ -272,7 +403,7 @@ new #[Layout('layouts.app')] class extends Component
             @can('tasks.manage')
                 <button wire:click="$dispatch('open-task-create')" class="btn-primary">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                    Nueva tarea
+                    Nueva etapa
                 </button>
             @endcan
         </div>
@@ -309,7 +440,7 @@ new #[Layout('layouts.app')] class extends Component
         @endif
 
         <div class="ml-auto inline-flex rounded-lg border border-slate-300 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
-            @foreach (['etapas' => 'Etapas', 'tablero' => 'Tablero', 'lista' => 'Lista'] as $value => $label)
+            @foreach (['etapas' => 'Etapas', 'tablero' => 'Por estado', 'lista' => 'Lista'] as $value => $label)
                 <button wire:click="$set('view', '{{ $value }}')"
                         class="rounded-md px-3 py-1.5 text-sm font-medium {{ $view === $value ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300' }}">
                     {{ $label }}
@@ -350,13 +481,27 @@ new #[Layout('layouts.app')] class extends Component
 
         @if ($stages->isEmpty())
             <div class="card p-10 text-center">
-                <p class="text-sm text-muted">Este proyecto aún no tiene etapas.</p>
+                <p class="font-semibold text-slate-900 dark:text-white">Este proyecto aún no tiene etapas</p>
                 @can('tasks.manage')
-                    <button wire:click="$dispatch('open-task-create')" class="btn-primary mt-4">Agregar la primera etapa</button>
+                    @if ($this->types->isNotEmpty())
+                        <p class="mt-1 text-sm text-muted">Cárgalas de un tipo de proyecto o escríbelas abajo una por una.</p>
+                        <div x-data="{ type: '' }" class="mx-auto mt-4 flex max-w-md gap-2">
+                            <select x-model="type" class="select" aria-label="Tipo de proyecto a cargar">
+                                <option value="">Elige un tipo de proyecto…</option>
+                                @foreach ($this->types as $type)
+                                    <option value="{{ $type->id }}">{{ $type->name }} ({{ $type->taskCount() }} etapas)</option>
+                                @endforeach
+                            </select>
+                            <button type="button" @click="type && $wire.loadType(type)" :disabled="!type" class="btn-primary shrink-0 disabled:opacity-50">Cargar etapas</button>
+                        </div>
+                    @else
+                        <p class="mt-1 text-sm text-muted">Escríbelas abajo una por una, o crea un <a href="{{ route('settings.project-types') }}" wire:navigate class="underline">tipo de proyecto</a> para cargarlas de golpe.</p>
+                    @endif
                 @endcan
             </div>
         @else
-            <ol class="card divide-y divide-slate-100 dark:divide-slate-800">
+            <ol class="card divide-y divide-slate-100 dark:divide-slate-800"
+                x-data="{ insertAfter: null, editing: null }">
                 @foreach ($stages as $stage)
                     @php($isDone = $stage->status === TaskStatus::Done)
                     @php($isCurrent = $current && $current->id === $stage->id)
@@ -371,11 +516,17 @@ new #[Layout('layouts.app')] class extends Component
                             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                         </button>
 
-                        {{-- Nombre --}}
+                        {{-- Nombre (doble clic o lápiz para renombrar) --}}
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-2">
                                 <span class="text-xs font-semibold text-muted">{{ $loop->iteration }}.</span>
-                                <a href="{{ route('tasks.show', $stage) }}" wire:navigate
+                                <input x-show="editing === {{ $stage->id }}" x-cloak type="text" value="{{ $stage->title }}"
+                                       x-effect="editing === {{ $stage->id }} && $nextTick(() => $el.focus())"
+                                       @keydown.enter.prevent="$wire.renameStage({{ $stage->id }}, $el.value); editing = null"
+                                       @keydown.escape="editing = null" @blur="editing = null"
+                                       class="input flex-1 py-1" aria-label="Nuevo nombre de la etapa">
+                                <a x-show="editing !== {{ $stage->id }}" href="{{ route('tasks.show', $stage) }}" wire:navigate
+                                   @if ($canManage) @dblclick.prevent="editing = {{ $stage->id }}" @endif
                                    class="truncate font-medium hover:text-brand-700 dark:hover:text-brand-300 {{ $isDone ? 'text-slate-400 line-through dark:text-slate-500' : 'text-slate-900 dark:text-slate-100' }}">{{ $stage->title }}</a>
                                 @if ($isCurrent)
                                     <span class="badge-brand shrink-0">Etapa actual</span>
@@ -384,13 +535,12 @@ new #[Layout('layouts.app')] class extends Component
                                 @endif
                             </div>
                             <p class="mt-0.5 pl-5 text-xs text-muted">
-                                @if ($isDone && $stage->completed_at)
-                                    Terminada el {{ $stage->completed_at->translatedFormat('d M Y') }}
-                                @elseif ($stage->subtasks_count)
-                                    {{ $stage->done_subtasks_count }}/{{ $stage->subtasks_count }} pasos
-                                @else
-                                    <a href="{{ route('tasks.show', $stage) }}" wire:navigate class="hover:underline">Abrir para ver detalles, archivos y comentarios</a>
-                                @endif
+                                @php($meta = array_filter([
+                                    $isDone && $stage->completed_at ? 'Terminada el '.$stage->completed_at->translatedFormat('d M Y') : null,
+                                    $stage->duration_days !== null ? $stage->duration_days.' '.($stage->duration_days === 1 ? 'día' : 'días') : null,
+                                    $stage->subtasks_count ? $stage->done_subtasks_count.'/'.$stage->subtasks_count.' pasos' : null,
+                                ]))
+                                {{ $meta ? implode(' · ', $meta) : 'Abre la etapa para ver detalles, archivos y comentarios' }}
                             </p>
                         </div>
 
@@ -424,13 +574,73 @@ new #[Layout('layouts.app')] class extends Component
                                 <span class="text-sm {{ $stage->isOverdue() ? 'font-semibold text-red-600' : 'text-muted' }}">{{ $stage->due_on?->translatedFormat('d M Y') ?? 'Sin fecha' }}</span>
                             @endif
                         </div>
+
+                        {{-- Acciones de la etapa --}}
+                        @if ($canManage)
+                            <div x-data="{ open: false }" class="relative shrink-0">
+                                <button type="button" @click="open = !open" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" aria-label="Opciones de {{ $stage->title }}">
+                                    <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                                </button>
+                                <div x-show="open" @click.outside="open = false" x-transition x-cloak
+                                     class="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                    <button type="button" @click="open = false; editing = {{ $stage->id }}" class="block w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800">Renombrar</button>
+                                    <button type="button" @click="open = false; insertAfter = {{ $stage->id }}" class="block w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800">Insertar etapa debajo</button>
+                                    @unless ($loop->first)
+                                        <button type="button" wire:click="moveStage({{ $stage->id }}, -1)" @click="open = false" class="block w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800">Subir</button>
+                                    @endunless
+                                    @unless ($loop->last)
+                                        <button type="button" wire:click="moveStage({{ $stage->id }}, 1)" @click="open = false" class="block w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800">Bajar</button>
+                                    @endunless
+                                    @can('tasks.delete')
+                                        <button type="button" wire:click="deleteStage({{ $stage->id }})" wire:confirm="¿Eliminar la etapa «{{ $stage->title }}» con sus comentarios y archivos?" @click="open = false"
+                                                class="block w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">Eliminar etapa</button>
+                                    @endcan
+                                </div>
+                            </div>
+                        @endif
                     </li>
+                    @if ($canManage)
+                        <li x-show="insertAfter === {{ $stage->id }}" x-cloak class="flex items-center gap-2 bg-slate-50 px-4 py-2 dark:bg-slate-800/40">
+                            <span class="pl-10 text-xs text-muted">Nueva etapa:</span>
+                            <input type="text" placeholder="Nombre de la etapa y Enter"
+                                   x-effect="insertAfter === {{ $stage->id }} && $nextTick(() => $el.focus())"
+                                   @keydown.enter.prevent="$el.value.trim() && $wire.addStage($el.value, {{ $stage->id }}); $el.value = ''; insertAfter = null"
+                                   @keydown.escape="insertAfter = null"
+                                   class="input flex-1 py-1.5">
+                            <button type="button" @click="insertAfter = null" class="btn-ghost btn-sm">Cancelar</button>
+                        </li>
+                    @endif
                 @endforeach
             </ol>
-            @can('tasks.manage')
-                <button wire:click="$dispatch('open-task-create')" class="btn-ghost btn-sm mt-3">+ Agregar etapa</button>
-            @endcan
         @endif
+
+        @can('tasks.manage')
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+                <form x-data="{ title: '' }" @submit.prevent="title.trim() && $wire.addStage(title); title = ''" class="flex min-w-[16rem] flex-1 gap-2">
+                    <input type="text" x-model="title" placeholder="+ Agregar etapa al final (escribe el nombre y Enter)" class="input flex-1" aria-label="Nueva etapa">
+                    <button type="submit" class="btn-secondary" :disabled="!title.trim()">Agregar</button>
+                </form>
+                @if ($stages->isNotEmpty() && $this->types->isNotEmpty())
+                    <div x-data="{ open: false, type: '' }" class="relative">
+                        <button type="button" @click="open = !open" class="btn-ghost btn-sm">Agregar etapas de un tipo…</button>
+                        <div x-show="open" @click.outside="open = false" x-transition x-cloak class="absolute right-0 z-20 mt-1 flex w-80 gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                            <select x-model="type" class="select py-1.5 text-sm" aria-label="Tipo de proyecto">
+                                <option value="">Elige un tipo…</option>
+                                @foreach ($this->types as $type)
+                                    <option value="{{ $type->id }}">{{ $type->name }}</option>
+                                @endforeach
+                            </select>
+                            <button type="button" @click="type && $wire.loadType(type); open = false" class="btn-primary btn-sm shrink-0">Agregar</button>
+                        </div>
+                    </div>
+                @endif
+                @if ($stages->whereNotNull('duration_days')->isNotEmpty())
+                    <button type="button" wire:click="rescheduleStages"
+                            wire:confirm="Se recalculan las fechas de las etapas pendientes que tienen días, en cadena desde {{ $project->starts_on ? 'el inicio del proyecto ('.$project->starts_on->translatedFormat('d M Y').')' : 'hoy' }}. Las fechas puestas a mano en esas etapas se reemplazan. ¿Continuar?"
+                            class="btn-ghost btn-sm" title="Vuelve a calcular las fechas sumando los días de cada etapa">Recalcular fechas</button>
+                @endif
+            </div>
+        @endcan
     @elseif ($view === 'tablero')
         {{-- Tablero Kanban: arrastrar y soltar entre columnas --}}
         <div class="flex gap-4 overflow-x-auto pb-4"
@@ -495,7 +705,7 @@ new #[Layout('layouts.app')] class extends Component
                                     @endif
                                     <span class="ml-auto flex items-center gap-2">
                                         @if ($task->subtasks_count)
-                                            <span class="flex items-center gap-0.5 text-[11px] {{ $task->done_subtasks_count === $task->subtasks_count ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'text-slate-400' }}" title="Subtareas">
+                                            <span class="flex items-center gap-0.5 text-[11px] {{ $task->done_subtasks_count === $task->subtasks_count ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'text-slate-400' }}" title="Pasos">
                                                 <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9"/></svg>
                                                 {{ $task->done_subtasks_count }}/{{ $task->subtasks_count }}
                                             </span>
@@ -590,7 +800,7 @@ new #[Layout('layouts.app')] class extends Component
                 <div>
                     <h3 class="text-lg font-bold text-slate-900 dark:text-white">Guardar como tipo de proyecto</h3>
                     <p class="mt-1 text-sm text-muted">
-                        Las {{ $this->stats['total'] }} tareas se guardan como etapas, con sus subtareas y prioridad. Las fechas se guardan como días desde el inicio del proyecto; los responsables y estados no se copian. Después puedes ajustarlo en Ajustes → Tipos de proyecto.
+                        Las {{ $this->stats['total'] }} etapas se guardan con sus pasos y su duración en días (calculada con sus fechas). Los responsables y estados no se copian. Después puedes ajustarlo en Tipos de proyecto.
                     </p>
                 </div>
                 <div>

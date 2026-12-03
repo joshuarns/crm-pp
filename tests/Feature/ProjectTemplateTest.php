@@ -62,8 +62,8 @@ class ProjectTemplateTest extends TestCase
         $this->assertSame('Sitio web estándar', $template->name);
         $this->assertSame('#10b981', $template->color);
         $this->assertSame([
-            ['title' => 'Diseñar home', 'description' => null, 'type' => 'design', 'priority' => 'high', 'due_offset' => 7, 'subtasks' => ['Wireframe', 'Mockup']],
-            ['title' => 'Publicar', 'description' => 'Subir a producción', 'type' => 'task', 'priority' => 'medium', 'due_offset' => null, 'subtasks' => []],
+            ['title' => 'Diseñar home', 'description' => null, 'type' => 'design', 'priority' => 'high', 'duration' => 7, 'subtasks' => ['Wireframe', 'Mockup']],
+            ['title' => 'Publicar', 'description' => 'Subir a producción', 'type' => 'task', 'priority' => 'medium', 'duration' => null, 'subtasks' => []],
         ], $template->tasks);
     }
 
