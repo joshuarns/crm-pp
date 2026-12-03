@@ -35,6 +35,14 @@ class Project extends Model
         return $this->belongsTo(Client::class);
     }
 
+    /**
+     * Tipo de proyecto (p. ej. «Página web») con el que se creó.
+     */
+    public function type(): BelongsTo
+    {
+        return $this->belongsTo(ProjectTemplate::class, 'project_template_id');
+    }
+
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);

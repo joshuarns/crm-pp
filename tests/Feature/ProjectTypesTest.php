@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Client;
+use App\Models\Project;
+use App\Models\ProjectTemplate;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Volt\Volt;
+use Tests\TestCase;
+
+class ProjectTypesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_page_requires_projects_permission(): void
+    {
+        $this->actingAs($this->userWithRole('colaborador'))
+            ->get(route('settings.project-types'))
+            ->assertForbidden();
+
+        $this->actingAs($this->userWithRole('coordinador'))
+            ->get(route('settings.project-types'))
+            ->assertOk()
+            ->assertSee('Tipos de proyecto');
+    }
+
+    public function test_type_is_created_with_pasted_and_typed_stages(): void
+    {
+        $user = $this->userWithRole('coordinador');
+
+        Volt::actingAs($user)->test('settings.project-types')
+            ->call('create')
+            ->set('name', 'Página web')
+            ->set('description', 'Sitio nuevo o rediseño')
+            ->set('newStage', 'Cotización → aprobación → contenidos')
+            ->call('addStage')
+            ->assertCount('stages', 3)
+            ->set('newStage', 'publicación')
+            ->call('addStage')
+            ->set('stages.1.due_offset', '3')
+            ->call('moveStage', 3, -1) // publicación antes que contenidos
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSet('showForm', false)
+            ->assertSee(['Página web', 'Sitio nuevo o rediseño', 'Cotización → Aprobación → Publicación → Contenidos']);
+
+        $type = ProjectTemplate::sole();
+        $this->assertSame(['Cotización', 'Aprobación', 'Publicación', 'Contenidos'], $type->stageTitles());
+        $this->assertSame(3, $type->tasks[1]['due_offset']);
+        $this->assertNull($type->tasks[0]['due_offset']);
+    }
+
+    public function test_validation_requires_name_and_stages(): void
+    {
+        Volt::actingAs($this->userWithRole('coordinador'))->test('settings.project-types')
+            ->call('create')
+            ->call('save')
+            ->assertHasErrors(['name', 'stages']);
+
+        $this->assertSame(0, ProjectTemplate::count());
+    }
+
+    public function test_type_can_be_edited_keeping_subtasks_of_stages(): void
+    {
+        $user = $this->userWithRole('coordinador');
+        $type = ProjectTemplate::create(['name' => 'SEO', 'tasks' => [
+            ['title' => 'Auditoría', 'type' => 'task', 'priority' => 'high', 'due_offset' => 5, 'subtasks' => ['Velocidad', 'Indexación']],
+            ['title' => 'Reporte', 'due_offset' => null, 'subtasks' => []],
+        ]]);
+
+        Volt::actingAs($user)->test('settings.project-types')
+            ->call('edit', $type->id)
+            ->assertSet('name', 'SEO')
+            ->assertSet('stages.0.due_offset', '5')
+            ->set('stages.0.title', 'Auditoría técnica')
+            ->call('removeStage', 1)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $tasks = $type->fresh()->tasks;
+        $this->assertCount(1, $tasks);
+        $this->assertSame('Auditoría técnica', $tasks[0]['title']);
+        $this->assertSame(['Velocidad', 'Indexación'], $tasks[0]['subtasks']);
+        $this->assertSame('high', $tasks[0]['priority']);
+    }
+
+    public function test_types_can_be_reordered(): void
+    {
+        $user = $this->userWithRole('coordinador');
+        $a = ProjectTemplate::create(['name' => 'Página web', 'position' => 1, 'tasks' => []]);
+        $b = ProjectTemplate::create(['name' => 'SEO', 'position' => 2, 'tasks' => []]);
+
+        Volt::actingAs($user)->test('settings.project-types')->call('moveType', $b->id, -1);
+
+        $this->assertSame(['SEO', 'Página web'], ProjectTemplate::orderBy('position')->pluck('name')->all());
+    }
+
+    public function test_deleting_type_keeps_projects_and_their_tasks(): void
+    {
+        $user = $this->userWithRole('coordinador');
+        $type = ProjectTemplate::create(['name' => 'Video', 'tasks' => [['title' => 'Guion']]]);
+        $project = Project::factory()->for(Client::factory())->create(['project_template_id' => $type->id]);
+        $type->applyTo($project);
+
+        Volt::actingAs($user)->test('settings.project-types')
+            ->call('delete', $type->id)
+            ->assertDispatched('toast');
+
+        $this->assertModelMissing($type);
+        $this->assertNull($project->fresh()->project_template_id);
+        $this->assertSame(1, $project->tasks()->count());
+    }
+
+    public function test_colaborador_cannot_manage_types(): void
+    {
+        $type = ProjectTemplate::create(['name' => 'Video', 'tasks' => []]);
+
+        Volt::actingAs($this->userWithRole('colaborador'))->test('settings.project-types')
+            ->call('delete', $type->id)
+            ->assertForbidden();
+
+        $this->assertModelExists($type);
+    }
+
+    public function test_projects_can_be_filtered_by_type_and_show_it(): void
+    {
+        $user = $this->userWithRole('colaborador');
+        $seo = ProjectTemplate::create(['name' => 'SEO', 'tasks' => []]);
+        Project::factory()->for(Client::factory())->create(['name' => 'Posicionamiento', 'project_template_id' => $seo->id]);
+        Project::factory()->for(Client::factory())->create(['name' => 'Otro proyecto']);
+
+        Volt::actingAs($user)->test('projects.index')
+            ->assertSee(['Posicionamiento', 'Otro proyecto'])
+            ->set('typeFilter', (string) $seo->id)
+            ->assertSee('Posicionamiento')
+            ->assertDontSee('Otro proyecto');
+    }
+}

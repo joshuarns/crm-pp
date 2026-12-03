@@ -20,6 +20,9 @@ new #[Layout('layouts.app')] class extends Component
     #[Url(as: 'estado', except: 'active')]
     public string $statusFilter = 'active';
 
+    #[Url(as: 'tipo', except: '')]
+    public string $typeFilter = '';
+
     public bool $showForm = false;
 
     public ?int $editingId = null;
@@ -48,7 +51,7 @@ new #[Layout('layouts.app')] class extends Component
     #[Computed]
     public function templates(): Collection
     {
-        return ProjectTemplate::orderBy('name')->get();
+        return ProjectTemplate::orderBy('position')->orderBy('name')->get();
     }
 
     public function updatedTemplateId(string $value): void
@@ -59,17 +62,6 @@ new #[Layout('layouts.app')] class extends Component
             $this->color = $template->color;
             $this->description = $this->description ?: (string) $template->description;
         }
-    }
-
-    public function deleteTemplate(int $id): void
-    {
-        $this->authorize('projects.manage');
-
-        $template = ProjectTemplate::findOrFail($id);
-        $template->delete();
-
-        unset($this->templates);
-        $this->dispatch('toast', message: "Plantilla «{$template->name}» eliminada.");
     }
 
     /**
@@ -90,7 +82,8 @@ new #[Layout('layouts.app')] class extends Component
     public function groups(): \Illuminate\Support\Collection
     {
         return Project::query()
-            ->with('client')
+            ->with(['client', 'type'])
+            ->when($this->typeFilter !== '', fn ($query) => $query->where('project_template_id', $this->typeFilter))
             ->when($this->clientFilter !== '', fn ($query) => $query->where('client_id', $this->clientFilter))
             ->when($this->statusFilter !== 'all', fn ($query) => $query->where('status', $this->statusFilter))
             ->withCount([
@@ -161,6 +154,8 @@ new #[Layout('layouts.app')] class extends Component
         ]);
 
         $data = array_map(fn ($value) => $value === '' ? null : $value, $data);
+        $templateId = $data['template_id'] ?? null;
+        unset($data['template_id']);
 
         if ($this->editingId) {
             Project::findOrFail($this->editingId)->update($data);
@@ -170,14 +165,11 @@ new #[Layout('layouts.app')] class extends Component
             return;
         }
 
-        $templateId = $data['template_id'] ?? null;
-        unset($data['template_id']);
+        $project = Project::create([...$data, 'project_template_id' => $templateId]);
 
-        $project = Project::create($data);
-
-        if ($templateId && ! $this->editingId) {
+        if ($templateId) {
             $count = ProjectTemplate::findOrFail($templateId)->applyTo($project);
-            session()->flash('status', "Proyecto creado con {$count} ".($count === 1 ? 'tarea' : 'tareas').' de la plantilla.');
+            session()->flash('status', "Proyecto creado con {$count} ".($count === 1 ? 'etapa precargada' : 'etapas precargadas').'.');
         }
         $this->redirectRoute('projects.show', $project, navigate: true);
     }
@@ -205,6 +197,14 @@ new #[Layout('layouts.app')] class extends Component
                     <option value="{{ $client->id }}">{{ $client->name }}</option>
                 @endforeach
             </select>
+            @if ($this->templates->isNotEmpty())
+                <select wire:model.live="typeFilter" class="select w-44">
+                    <option value="">Todos los tipos</option>
+                    @foreach ($this->templates as $template)
+                        <option value="{{ $template->id }}">{{ $template->name }}</option>
+                    @endforeach
+                </select>
+            @endif
             <select wire:model.live="statusFilter" class="select w-36">
                 @foreach (ProjectStatus::cases() as $case)
                     <option value="{{ $case->value }}">{{ $case->label() }}</option>
@@ -233,16 +233,23 @@ new #[Layout('layouts.app')] class extends Component
                 </p>
             @endif
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
-                @if (! $editingId && $this->templates->isNotEmpty())
+                @if (! $editingId)
                     <div class="sm:col-span-6">
-                        <label class="label">Plantilla</label>
+                        <label class="label">Tipo de proyecto</label>
                         <select wire:model.live="template_id" class="select">
-                            <option value="">Proyecto en blanco</option>
+                            <option value="">Sin tipo (proyecto en blanco)</option>
                             @foreach ($this->templates as $template)
-                                <option value="{{ $template->id }}">{{ $template->name }} ({{ $template->taskCount() }} {{ $template->taskCount() === 1 ? 'tarea' : 'tareas' }})</option>
+                                <option value="{{ $template->id }}">{{ $template->name }}</option>
                             @endforeach
                         </select>
-                        <p class="mt-1 text-xs text-muted">Copia las tareas y subtareas de la plantilla. Las fechas límite se calculan a partir de la fecha de inicio (o de hoy).</p>
+                        @if ($template_id !== '' && ($selectedType = $this->templates->firstWhere('id', (int) $template_id)))
+                            <p class="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+                                <span class="font-semibold">Etapas que se precargan:</span> {{ implode(' → ', $selectedType->stageTitles()) }}
+                            </p>
+                        @endif
+                        <p class="mt-1 text-xs text-muted">Las etapas se crean como tareas. Sus fechas límite se calculan desde la fecha de inicio (o desde hoy).
+                            @can('projects.manage') <a href="{{ route('settings.project-types') }}" wire:navigate class="underline">Administrar tipos</a>@endcan
+                        </p>
                         @error('template_id') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                     </div>
                 @endif
@@ -319,6 +326,11 @@ new #[Layout('layouts.app')] class extends Component
                                     <span class="{{ $project->status->badge() }}">{{ $project->status->label() }}</span>
                                 </div>
                                 <p class="mt-1 font-semibold text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{{ $project->name }}</p>
+                                @if ($project->type)
+                                    <p class="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
+                                        <span class="h-1.5 w-1.5 rounded-full" style="background: {{ $project->type->color }}"></span>{{ $project->type->name }}
+                                    </p>
+                                @endif
                                 @if ($project->description)
                                     <p class="mt-1 line-clamp-2 text-sm text-muted">{{ $project->description }}</p>
                                 @endif
@@ -357,29 +369,4 @@ new #[Layout('layouts.app')] class extends Component
         @endforelse
     </div>
 
-    {{-- Plantillas --}}
-    @can('projects.manage')
-        <section class="mt-10">
-            <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Plantillas de proyecto</h3>
-            @if ($this->templates->isEmpty())
-                <p class="mt-2 text-sm text-muted">Aún no hay plantillas. Abre un proyecto y usa «Guardar como plantilla» para reutilizar sus tareas.</p>
-            @else
-                <div class="card mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-                    @foreach ($this->templates as $template)
-                        <div wire:key="template-{{ $template->id }}" class="flex items-center gap-3 px-4 py-3">
-                            <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ $template->color }}"></span>
-                            <div class="min-w-0 flex-1">
-                                <p class="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{{ $template->name }}</p>
-                                <p class="truncate text-xs text-muted">{{ $template->taskCount() }} {{ $template->taskCount() === 1 ? 'tarea' : 'tareas' }}{{ $template->description ? ' · '.$template->description : '' }}</p>
-                            </div>
-                            <button wire:click="deleteTemplate({{ $template->id }})" wire:confirm="¿Eliminar la plantilla «{{ $template->name }}»? Los proyectos creados con ella no cambian."
-                                    class="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40" title="Eliminar plantilla">
-                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-8 0l1 12a1 1 0 001 1h6a1 1 0 001-1l1-12"/></svg>
-                            </button>
-                        </div>
-                    @endforeach
-                </div>
-            @endif
-        </section>
-    @endcan
 </div>

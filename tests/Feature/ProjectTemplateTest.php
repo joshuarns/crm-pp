@@ -98,6 +98,29 @@ class ProjectTemplateTest extends TestCase
         $this->assertFalse($home->subtasks->first()->done);
         $this->assertNull($tasks->last()->due_on);
         $this->assertSame('NUE-1', $home->key());
+        $this->assertSame($template->id, $project->project_template_id);
+    }
+
+    public function test_existing_project_can_still_be_edited(): void
+    {
+        $user = $this->userWithRole('coordinador');
+        $project = Project::factory()->for(Client::factory())->create(['name' => 'Viejo']);
+
+        Volt::actingAs($user)->test('projects.index')
+            ->call('edit', $project->id)
+            ->set('name', 'Nuevo nombre')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame('Nuevo nombre', $project->fresh()->name);
+    }
+
+    public function test_save_as_type_requires_permission(): void
+    {
+        Volt::actingAs($this->userWithRole('colaborador'))
+            ->test('projects.show', ['project' => Project::factory()->for(Client::factory())->create()])
+            ->call('openTemplateForm')
+            ->assertForbidden();
     }
 
     public function test_without_start_date_offsets_count_from_today(): void
@@ -110,25 +133,5 @@ class ProjectTemplateTest extends TestCase
 
         $this->assertSame(1, $template->applyTo($project));
         $this->assertSame('2026-12-04', $project->tasks()->first()->due_on->toDateString());
-    }
-
-    public function test_templates_can_be_deleted_and_require_permission(): void
-    {
-        $template = ProjectTemplate::create(['name' => 'Vieja', 'tasks' => []]);
-
-        Volt::actingAs($this->userWithRole('colaborador'))
-            ->test('projects.show', ['project' => Project::factory()->for(Client::factory())->create()])
-            ->call('openTemplateForm')
-            ->assertForbidden();
-
-        Volt::actingAs($this->userWithRole('colaborador'))->test('projects.index')
-            ->call('deleteTemplate', $template->id)
-            ->assertForbidden();
-        $this->assertModelExists($template);
-
-        Volt::actingAs($this->userWithRole('coordinador'))->test('projects.index')
-            ->assertSee('Vieja')
-            ->call('deleteTemplate', $template->id);
-        $this->assertModelMissing($template);
     }
 }

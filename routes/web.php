@@ -39,6 +39,10 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('permission:users.manage')
         ->name('users.index');
 
+    Volt::route('configuracion/tipos-de-proyecto', 'settings.project-types')
+        ->middleware('permission:projects.manage')
+        ->name('settings.project-types');
+
     Volt::route('configuracion/marca', 'settings.branding')
         ->middleware('permission:settings.manage')
         ->name('settings.branding');

@@ -6,12 +6,14 @@ use App\Enums\TaskPriority;
 use App\Enums\TaskType;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Plantilla de proyecto: una lista de tareas (con subtareas y plazos relativos
- * al inicio) que se copia al crear un proyecto nuevo.
+ * Tipo de proyecto (catálogo editable, p. ej. «Página web», «SEO»): su lista de
+ * etapas se precarga como tareas —con subtareas y plazos relativos al inicio—
+ * al crear un proyecto de ese tipo.
  *
  * @property list<array{title: string, description: ?string, type: string, priority: string, due_offset: ?int, subtasks: list<string>}> $tasks
  */
@@ -24,6 +26,11 @@ class ProjectTemplate extends Model
         return [
             'tasks' => 'array',
         ];
+    }
+
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class, 'project_template_id');
     }
 
     public function creator(): BelongsTo
@@ -53,6 +60,7 @@ class ProjectTemplate extends Model
             'description' => $description,
             'color' => $project->color,
             'tasks' => $tasks,
+            'position' => (int) static::max('position') + 1,
             'created_by' => auth()->id(),
         ]);
     }
@@ -87,6 +95,16 @@ class ProjectTemplate extends Model
 
             return $count;
         });
+    }
+
+    /**
+     * Nombres de las etapas en orden.
+     *
+     * @return list<string>
+     */
+    public function stageTitles(): array
+    {
+        return array_values(array_map(fn (array $item) => (string) ($item['title'] ?? ''), $this->tasks ?? []));
     }
 
     public function taskCount(): int
