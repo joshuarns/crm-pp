@@ -42,7 +42,9 @@ export default {
                 },
             },
             animation: {
-                'fade-in': 'fade-in 0.25s ease-out both',
+                // «backwards» (no «both»): al terminar no deja un transform en <main>, que
+                // recortaría los modales (position: fixed) a la altura del contenido.
+                'fade-in': 'fade-in 0.25s ease-out backwards',
             },
         },
     },
