@@ -41,6 +41,10 @@ new #[Layout('layouts.app')] class extends Component
     #[Url(as: 'vencidas', except: false)]
     public bool $overdueOnly = false;
 
+    /** «lista» o «tablero» (Kanban por estado). */
+    #[Url(as: 'vista', except: 'lista')]
+    public string $view = 'lista';
+
     /** @var list<int|string> Tareas marcadas para acciones en lote. */
     public array $selected = [];
 
@@ -88,7 +92,7 @@ new #[Layout('layouts.app')] class extends Component
         return User::orderBy('name')->get();
     }
 
-    private function query(): Builder
+    private function query(bool $byStatus = true): Builder
     {
         return Task::query()
             ->when($this->search !== '', fn ($query) => $query->where('tasks.title', 'like', "%{$this->search}%"))
@@ -97,8 +101,8 @@ new #[Layout('layouts.app')] class extends Component
             ->when($this->assignee === 'yo', fn ($query) => $query->where('tasks.assignee_id', auth()->id()))
             ->when($this->assignee === 'nadie', fn ($query) => $query->whereNull('tasks.assignee_id'))
             ->when(ctype_digit($this->assignee), fn ($query) => $query->where('tasks.assignee_id', (int) $this->assignee))
-            ->when($this->status === 'abiertas', fn ($query) => $query->open())
-            ->when(TaskStatus::tryFrom($this->status), fn ($query, TaskStatus $status) => $query->where('tasks.status', $status))
+            ->when($byStatus && $this->status === 'abiertas', fn ($query) => $query->open())
+            ->when($byStatus ? TaskStatus::tryFrom($this->status) : null, fn ($query, TaskStatus $status) => $query->where('tasks.status', $status))
             ->when($this->priority !== '', fn ($query) => $query->where('tasks.priority', $this->priority))
             ->when($this->overdueOnly, fn ($query) => $query->overdue());
     }
@@ -223,10 +227,55 @@ new #[Layout('layouts.app')] class extends Component
         $this->dispatch('toast', message: $tasks->count() === 1 ? '1 tarea eliminada.' : "{$tasks->count()} tareas eliminadas.");
     }
 
+    /**
+     * Tareas del tablero agrupadas por estado. Ignora el filtro de estado
+     * (cada columna es un estado) y en «Hecho» solo muestra lo de los últimos 14 días.
+     *
+     * @return array<string, \Illuminate\Support\Collection<int, Task>>
+     */
+    #[Computed]
+    public function board(): array
+    {
+        $columns = [];
+
+        foreach (TaskStatus::cases() as $status) {
+            $columns[$status->value] = $this->query(byStatus: false)
+                ->where('tasks.status', $status)
+                ->when($status === TaskStatus::Done, fn ($query) => $query->where('tasks.completed_at', '>=', now()->subDays(14)))
+                ->with(['project.client', 'assignee'])
+                ->orderByRaw('CASE WHEN tasks.due_on IS NULL THEN 1 ELSE 0 END')
+                ->orderBy('tasks.due_on')
+                ->orderByRaw("CASE tasks.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END")
+                ->orderBy('tasks.id')
+                ->limit(100)
+                ->get();
+        }
+
+        return $columns;
+    }
+
+    /**
+     * Cambia el estado de una tarea al soltarla en otra columna del tablero.
+     */
+    public function moveTask(int $taskId, string $status): void
+    {
+        $this->authorize('tasks.manage');
+
+        $newStatus = TaskStatus::tryFrom($status) ?? abort(422);
+        $task = Task::findOrFail($taskId);
+
+        if ($task->status !== $newStatus) {
+            $task->update(['status' => $newStatus]);
+            $this->dispatch('toast', message: "{$task->key()} → {$newStatus->label()}");
+        }
+
+        unset($this->board, $this->tasks, $this->summary);
+    }
+
     #[On('task-created')]
     public function refreshList(): void
     {
-        unset($this->tasks, $this->summary);
+        unset($this->tasks, $this->summary, $this->board);
     }
 }; ?>
 
@@ -272,6 +321,7 @@ new #[Layout('layouts.app')] class extends Component
                 <option value="{{ $user->id }}">{{ $user->name }}</option>
             @endforeach
         </select>
+        @if ($view === 'lista')
         <select wire:model.live="status" class="select w-36">
             <option value="abiertas">Abiertas</option>
             @foreach (TaskStatus::cases() as $case)
@@ -279,6 +329,7 @@ new #[Layout('layouts.app')] class extends Component
             @endforeach
             <option value="todas">Todas</option>
         </select>
+        @endif
         <select wire:model.live="priority" class="select w-32">
             <option value="">Prioridad</option>
             @foreach (TaskPriority::cases() as $case)
@@ -290,10 +341,23 @@ new #[Layout('layouts.app')] class extends Component
             Solo vencidas
         </label>
         <button wire:click="clearFilters" class="btn-ghost btn-sm ml-auto">Limpiar filtros</button>
+        <div class="flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800" role="tablist" aria-label="Vista">
+            @foreach (['lista' => 'Lista', 'tablero' => 'Tablero'] as $value => $label)
+                <button wire:click="$set('view', '{{ $value }}')" role="tab" aria-selected="{{ $view === $value ? 'true' : 'false' }}"
+                        class="flex items-center gap-1.5 rounded-md px-3 py-1 text-sm font-medium {{ $view === $value ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300' }}">
+                    @if ($value === 'lista')
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                    @else
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>
+                    @endif
+                    {{ $label }}
+                </button>
+            @endforeach
+        </div>
     </div>
 
     {{-- Acciones en lote --}}
-    @if (count($selected) > 0)
+    @if ($view === 'lista' && count($selected) > 0)
         @can('tasks.manage')
             <div class="sticky top-16 z-10 mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 p-3 text-sm text-white shadow-lg ring-1 ring-slate-900/10 dark:bg-slate-950 dark:ring-slate-700 lg:top-2">
                 <span class="px-2 font-semibold">{{ count($selected) }} {{ count($selected) === 1 ? 'seleccionada' : 'seleccionadas' }}</span>
@@ -334,6 +398,9 @@ new #[Layout('layouts.app')] class extends Component
         @endcan
     @endif
 
+    @if ($view === 'tablero')
+        @include('tasks.board', ['columns' => $this->board])
+    @else
     <div class="card overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
             <thead class="surface-muted">
@@ -419,6 +486,7 @@ new #[Layout('layouts.app')] class extends Component
     </div>
 
     <div class="mt-4">{{ $this->tasks->links() }}</div>
+    @endif
 
     <livewire:tasks.create />
 </div>
