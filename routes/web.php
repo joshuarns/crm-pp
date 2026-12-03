@@ -27,6 +27,8 @@ Route::middleware(['auth'])->group(function () {
         ->scopeBindings()
         ->name('tasks.attachments.show');
 
+    Volt::route('calendario', 'calendar.index')->name('calendar.index');
+
     Volt::route('proyectos', 'projects.index')->name('projects.index');
     Volt::route('proyectos/{project}', 'projects.show')->name('projects.show');
 

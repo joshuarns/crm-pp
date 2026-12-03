@@ -13,7 +13,8 @@ use Livewire\Attributes\On;
 use Livewire\Volt\Component;
 
 /**
- * Modal «Nueva tarea». Se abre con el evento open-task-create (opcionalmente con un estado).
+ * Modal «Nueva tarea». Se abre con el evento open-task-create (opcionalmente con un estado
+ * y una fecha límite, p. ej. desde el calendario).
  * Si se monta con un proyecto fijo (tablero), no pide proyecto.
  */
 new class extends Component
@@ -62,10 +63,11 @@ new class extends Component
     }
 
     #[On('open-task-create')]
-    public function openModal(?string $status = null): void
+    public function openModal(?string $status = null, ?string $dueOn = null): void
     {
         $this->resetForm();
         $this->status = TaskStatus::tryFrom((string) $status)?->value ?? TaskStatus::Todo->value;
+        $this->due_on = $dueOn && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dueOn) ? $dueOn : '';
         $this->project_id = (string) ($this->fixedProjectId ?? '');
         $this->open = true;
     }
