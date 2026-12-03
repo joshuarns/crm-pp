@@ -41,8 +41,18 @@ new #[Layout('layouts.app')] class extends Component
     #[Url(as: 'vencidas', except: false)]
     public bool $overdueOnly = false;
 
+    /** @var list<int|string> Tareas marcadas para acciones en lote. */
+    public array $selected = [];
+
     public function updated(string $property): void
     {
+        if (str_starts_with($property, 'selected')) {
+            return;
+        }
+
+        // Al cambiar los filtros se limpia la selección para no tocar tareas ocultas.
+        $this->selected = [];
+
         if ($property === 'client') {
             $this->project = '';
         }
@@ -137,6 +147,74 @@ new #[Layout('layouts.app')] class extends Component
         $this->resetPage();
     }
 
+    /**
+     * Marca o desmarca todas las tareas de la página visible.
+     */
+    public function togglePage(): void
+    {
+        $ids = $this->tasks->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $selected = array_map('strval', $this->selected);
+
+        $this->selected = array_diff($ids, $selected) === []
+            ? array_values(array_diff($selected, $ids))
+            : array_values(array_unique([...$selected, ...$ids]));
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, Task>
+     */
+    private function selectedTasks(): \Illuminate\Support\Collection
+    {
+        $ids = array_filter(array_map('intval', $this->selected));
+
+        return Task::whereIn('id', $ids)->get();
+    }
+
+    /**
+     * Aplica un cambio a todas las tareas seleccionadas, una por una para que
+     * cada una registre su historial y avise a su responsable.
+     */
+    public function applyBulk(string $field, ?string $value): void
+    {
+        $this->authorize('tasks.manage');
+
+        $value = (string) $value;
+        $attributes = match ($field) {
+            'status' => ['status' => TaskStatus::tryFrom($value) ?? abort(422)],
+            'priority' => ['priority' => TaskPriority::tryFrom($value) ?? abort(422)],
+            'assignee' => ['assignee_id' => match (true) {
+                $value === 'nadie' => null,
+                ctype_digit($value) && User::whereKey((int) $value)->exists() => (int) $value,
+                default => abort(422),
+            }],
+            'due_on' => ['due_on' => match (true) {
+                $value === '' => null,
+                (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) && strtotime($value) !== false => $value,
+                default => abort(422),
+            }],
+            default => abort(422),
+        };
+
+        $tasks = $this->selectedTasks();
+        $tasks->each->update($attributes);
+
+        $this->selected = [];
+        unset($this->tasks, $this->summary);
+        $this->dispatch('toast', message: $tasks->count() === 1 ? '1 tarea actualizada.' : "{$tasks->count()} tareas actualizadas.");
+    }
+
+    public function deleteSelected(): void
+    {
+        $this->authorize('tasks.delete');
+
+        $tasks = $this->selectedTasks();
+        $tasks->each->delete();
+
+        $this->selected = [];
+        unset($this->tasks, $this->summary);
+        $this->dispatch('toast', message: $tasks->count() === 1 ? '1 tarea eliminada.' : "{$tasks->count()} tareas eliminadas.");
+    }
+
     #[On('task-created')]
     public function refreshList(): void
     {
@@ -206,10 +284,60 @@ new #[Layout('layouts.app')] class extends Component
         <button wire:click="clearFilters" class="btn-ghost btn-sm ml-auto">Limpiar filtros</button>
     </div>
 
+    {{-- Acciones en lote --}}
+    @if (count($selected) > 0)
+        @can('tasks.manage')
+            <div class="sticky top-16 z-10 mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 p-3 text-sm text-white shadow-lg ring-1 ring-slate-900/10 dark:bg-slate-950 dark:ring-slate-700 lg:top-2">
+                <span class="px-2 font-semibold">{{ count($selected) }} {{ count($selected) === 1 ? 'seleccionada' : 'seleccionadas' }}</span>
+
+                <select wire:change="applyBulk('status', $event.target.value)" class="select w-36 py-1.5 text-slate-900" aria-label="Cambiar estado">
+                    <option value="">Estado…</option>
+                    @foreach (TaskStatus::cases() as $case)
+                        <option value="{{ $case->value }}">{{ $case->label() }}</option>
+                    @endforeach
+                </select>
+                <select wire:change="applyBulk('assignee', $event.target.value)" class="select w-40 py-1.5 text-slate-900" aria-label="Cambiar responsable">
+                    <option value="">Responsable…</option>
+                    <option value="nadie">Sin asignar</option>
+                    @foreach ($this->users as $user)
+                        <option value="{{ $user->id }}">{{ $user->name }}</option>
+                    @endforeach
+                </select>
+                <select wire:change="applyBulk('priority', $event.target.value)" class="select w-32 py-1.5 text-slate-900" aria-label="Cambiar prioridad">
+                    <option value="">Prioridad…</option>
+                    @foreach (TaskPriority::cases() as $case)
+                        <option value="{{ $case->value }}">{{ $case->label() }}</option>
+                    @endforeach
+                </select>
+                <label class="flex items-center gap-1.5">
+                    <span class="text-slate-300">Fecha</span>
+                    <input type="date" wire:change="applyBulk('due_on', $event.target.value)" class="input w-40 py-1.5 text-slate-900" aria-label="Cambiar fecha límite">
+                </label>
+                <button wire:click="applyBulk('due_on', '')" class="rounded-md px-2 py-1 text-slate-300 hover:bg-white/10 hover:text-white">Quitar fecha</button>
+
+                <div class="ml-auto flex items-center gap-1">
+                    @can('tasks.delete')
+                        <button wire:click="deleteSelected" wire:confirm="¿Eliminar {{ count($selected) }} {{ count($selected) === 1 ? 'tarea' : 'tareas' }}? Esta acción no se puede deshacer."
+                                class="rounded-md px-3 py-1 font-medium text-red-300 hover:bg-red-500/20 hover:text-red-200">Eliminar</button>
+                    @endcan
+                    <button wire:click="$set('selected', [])" class="rounded-md px-3 py-1 text-slate-300 hover:bg-white/10 hover:text-white">Cancelar</button>
+                </div>
+            </div>
+        @endcan
+    @endif
+
     <div class="card overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
             <thead class="surface-muted">
                 <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    @can('tasks.manage')
+                        @php($pageIds = $this->tasks->pluck('id')->map(fn ($id) => (string) $id)->all())
+                        <th class="w-8 py-3 pl-4">
+                            <input type="checkbox" wire:click="togglePage" title="Seleccionar la página"
+                                   @checked($pageIds !== [] && array_diff($pageIds, array_map('strval', $selected)) === [])
+                                   class="rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800">
+                        </th>
+                    @endcan
                     <th class="w-10 px-4 py-3"></th>
                     <th class="px-4 py-3">Tarea</th>
                     <th class="px-4 py-3">Empresa / proyecto</th>
@@ -221,7 +349,13 @@ new #[Layout('layouts.app')] class extends Component
             </thead>
             <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                 @forelse ($this->tasks as $task)
-                    <tr wire:key="task-{{ $task->id }}" class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <tr wire:key="task-{{ $task->id }}" class="{{ in_array((string) $task->id, array_map('strval', $selected), true) ? 'bg-brand-50/60 dark:bg-slate-800/70' : '' }} hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        @can('tasks.manage')
+                            <td class="py-3 pl-4">
+                                <input type="checkbox" wire:model.live="selected" value="{{ $task->id }}" aria-label="Seleccionar {{ $task->key() }}"
+                                       class="rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800">
+                            </td>
+                        @endcan
                         <td class="px-4 py-3">
                             @if ($task->status !== TaskStatus::Done && auth()->user()->can('tasks.manage'))
                                 <button wire:click="complete({{ $task->id }})" title="Marcar como hecha"
@@ -270,7 +404,7 @@ new #[Layout('layouts.app')] class extends Component
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="px-4 py-12 text-center text-muted">No hay tareas con estos filtros. 🎉</td></tr>
+                    <tr><td colspan="8" class="px-4 py-12 text-center text-muted">No hay tareas con estos filtros. 🎉</td></tr>
                 @endforelse
             </tbody>
         </table>
