@@ -1,0 +1,29 @@
+---
+# Despliegue en cPanel (Git™ Version Control → "Deploy HEAD Commit").
+# El repositorio vive en ~/repositories/crm-pp y el código se copia a la
+# carpeta del subdominio. La Document Root del subdominio debe apuntar a
+# proyectos.proyectopublicitario.com/public
+#
+# Antes del primer deploy debe existir $DEPLOYPATH/.env con los datos de MySQL.
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/proyectopublicit/proyectos.proyectopublicitario.com
+    - export PHP=/opt/cpanel/ea-php83/root/usr/bin/php
+    # --- Código de la aplicación ---
+    - /bin/mkdir -p $DEPLOYPATH/bootstrap/cache $DEPLOYPATH/public
+    - /bin/cp -R app config database resources routes $DEPLOYPATH/
+    - /bin/cp bootstrap/app.php bootstrap/providers.php $DEPLOYPATH/bootstrap/
+    - /bin/cp composer.json composer.lock artisan .env.example $DEPLOYPATH/
+    # --- storage: solo se crea la estructura la primera vez (no pisa logs ni archivos) ---
+    - /bin/cp -Rn storage $DEPLOYPATH/
+    # --- Assets compilados y archivos públicos ---
+    - /bin/rm -rf $DEPLOYPATH/public/build
+    - /bin/cp -R public/build $DEPLOYPATH/public/
+    - /bin/cp public/index.php public/robots.txt public/favicon.ico public/.htaccess $DEPLOYPATH/public/
+    # --- Dependencias de PHP (producción) ---
+    - cd $DEPLOYPATH && $PHP /home/proyectopublicit/bin/composer install --no-dev --optimize-autoloader --no-interaction
+    - /bin/chmod -R 775 $DEPLOYPATH/storage $DEPLOYPATH/bootstrap/cache
+    # --- Migraciones y cachés ---
+    - cd $DEPLOYPATH && $PHP artisan migrate --force
+    - cd $DEPLOYPATH && $PHP artisan optimize:clear
+    - cd $DEPLOYPATH && $PHP artisan optimize
