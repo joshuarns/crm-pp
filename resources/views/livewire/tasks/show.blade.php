@@ -23,6 +23,9 @@ new #[Layout('layouts.app')] class extends Component
 
     public Task $task;
 
+    /** Se muestra dentro de un modal (desde «Todas las tareas») en vez de página completa. */
+    public bool $modal = false;
+
     public bool $editing = false;
 
     public string $title = '';
@@ -48,8 +51,9 @@ new #[Layout('layouts.app')] class extends Component
     /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
     public array $uploads = [];
 
-    public function mount(Task $task): void
+    public function mount(Task $task, bool $modal = false): void
     {
+        $this->modal = $modal;
         $this->task = $task->load(['project.client', 'reporter']);
         $this->fillFromTask();
 
@@ -300,6 +304,13 @@ new #[Layout('layouts.app')] class extends Component
         $key = $this->task->key();
         $this->task->delete();
 
+        if ($this->modal) {
+            $this->dispatch('toast', message: "Tarea {$key} eliminada.");
+            $this->dispatch('task-modal-closed');
+
+            return;
+        }
+
         session()->flash('status', "Tarea {$key} eliminada.");
         $this->redirectRoute('projects.show', $project, navigate: true);
     }
@@ -356,13 +367,19 @@ new #[Layout('layouts.app')] class extends Component
     }
 }; ?>
 
-<div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-    <nav class="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+<div class="{{ $modal ? 'p-4 sm:p-6' : 'mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8' }}">
+    <nav class="flex flex-wrap items-center gap-1.5 text-sm text-muted {{ $modal ? 'pr-20' : '' }}">
         <a href="{{ route('projects.index', ['cliente' => $task->project->client_id]) }}" wire:navigate class="hover:text-slate-700 dark:hover:text-slate-200">{{ $task->project->client->name }}</a>
         <span>/</span>
         <a href="{{ route('projects.show', $task->project) }}" wire:navigate class="hover:text-slate-700 dark:hover:text-slate-200">{{ $task->project->name }}</a>
         <span>/</span>
         <span class="font-semibold text-slate-700 dark:text-slate-200">{{ $task->key() }}</span>
+        @if ($modal)
+            <a href="{{ route('tasks.show', $task) }}" wire:navigate class="ml-2 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300" title="Abrir en página completa">
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-8 8M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4"/></svg>
+                Página completa
+            </a>
+        @endif
     </nav>
 
     {{-- Lugar en el proyecto: etapa N de M, anterior/siguiente y terminar --}}
@@ -382,10 +399,10 @@ new #[Layout('layouts.app')] class extends Component
             </div>
             <p class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 @if ($stage['previous'])
-                    <a href="{{ route('tasks.show', $stage['previous']) }}" wire:navigate class="text-muted hover:text-brand-700 dark:hover:text-brand-300">← Anterior: {{ $stage['previous']->title }}</a>
+                    <a href="{{ route('tasks.show', $stage['previous']) }}" @if ($modal) @click.prevent="$dispatch('open-task', { id: {{ $stage['previous']->id }} })" @else wire:navigate @endif class="text-muted hover:text-brand-700 dark:hover:text-brand-300">← Anterior: {{ $stage['previous']->title }}</a>
                 @endif
                 @if ($stage['next'])
-                    <a href="{{ route('tasks.show', $stage['next']) }}" wire:navigate class="text-muted hover:text-brand-700 dark:hover:text-brand-300">
+                    <a href="{{ route('tasks.show', $stage['next']) }}" @if ($modal) @click.prevent="$dispatch('open-task', { id: {{ $stage['next']->id }} })" @else wire:navigate @endif class="text-muted hover:text-brand-700 dark:hover:text-brand-300">
                         Siguiente: {{ $stage['next']->title }}{{ $stage['next']->assignee ? ' ('.$stage['next']->assignee->name.')' : '' }} →
                     </a>
                 @endif

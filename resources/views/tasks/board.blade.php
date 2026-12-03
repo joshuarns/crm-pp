@@ -45,7 +45,7 @@
 
             <div class="min-h-[8rem] flex-1 space-y-2 px-2 pb-2">
                 @forelse ($columnTasks as $task)
-                    <a href="{{ route('tasks.show', $task) }}" wire:navigate wire:key="board-task-{{ $task->id }}"
+                    <a href="{{ route('tasks.show', $task) }}" @click="if (! ($event.metaKey || $event.ctrlKey || $event.shiftKey)) { $event.preventDefault(); $wire.openTask({{ $task->id }}) }" wire:key="board-task-{{ $task->id }}"
                        @can('tasks.manage') draggable="true" @dragstart="start($event, {{ $task->id }})" @dragend="end($event)" @endcan
                        class="block cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-card transition hover:border-brand-300 hover:shadow-card-hover dark:border-slate-700 dark:bg-slate-800 dark:hover:border-brand-500">
                         <p class="truncate text-[11px] font-medium text-muted" title="{{ $task->project->client?->name }} · {{ $task->project->name }}">

@@ -45,12 +45,16 @@ new #[Layout('layouts.app')] class extends Component
     #[Url(as: 'vista', except: 'lista')]
     public string $view = 'lista';
 
+    /** Tarea abierta en el modal de detalle. */
+    #[Url(as: 'tarea', except: null)]
+    public ?int $openTaskId = null;
+
     /** @var list<int|string> Tareas marcadas para acciones en lote. */
     public array $selected = [];
 
     public function updated(string $property): void
     {
-        if (str_starts_with($property, 'selected')) {
+        if (str_starts_with($property, 'selected') || $property === 'openTaskId') {
             return;
         }
 
@@ -272,6 +276,25 @@ new #[Layout('layouts.app')] class extends Component
         unset($this->board, $this->tasks, $this->summary);
     }
 
+    #[On('open-task')]
+    public function openTask(int $id): void
+    {
+        $this->openTaskId = Task::whereKey($id)->exists() ? $id : null;
+    }
+
+    #[On('task-modal-closed')]
+    public function closeTask(): void
+    {
+        $this->openTaskId = null;
+        unset($this->tasks, $this->summary, $this->board);
+    }
+
+    #[Computed]
+    public function openedTask(): ?Task
+    {
+        return $this->openTaskId ? Task::find($this->openTaskId) : null;
+    }
+
     #[On('task-created')]
     public function refreshList(): void
     {
@@ -444,7 +467,7 @@ new #[Layout('layouts.app')] class extends Component
                             @endif
                         </td>
                         <td class="px-4 py-3">
-                            <a href="{{ route('tasks.show', $task) }}" wire:navigate class="font-medium text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">{{ $task->title }}</a>
+                            <a href="{{ route('tasks.show', $task) }}" @click="if (! ($event.metaKey || $event.ctrlKey || $event.shiftKey)) { $event.preventDefault(); $wire.openTask({{ $task->id }}) }" class="font-medium text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">{{ $task->title }}</a>
                             <p class="text-xs text-muted">Etapa {{ $task->stage_index }}/{{ $task->stage_total }} · {{ $task->key() }}</p>
                         </td>
                         <td class="px-4 py-3">
@@ -486,6 +509,22 @@ new #[Layout('layouts.app')] class extends Component
     </div>
 
     <div class="mt-4">{{ $this->tasks->links() }}</div>
+    @endif
+
+    {{-- Detalle de la tarea en modal --}}
+    @if ($this->openedTask)
+        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-2 sm:p-6"
+             x-data="{ init() { document.body.classList.add('overflow-hidden') }, destroy() { document.body.classList.remove('overflow-hidden') } }"
+             @keydown.escape.window="if (! ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) $wire.closeTask()">
+            <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="closeTask"></div>
+            <div class="relative w-full max-w-6xl rounded-2xl bg-slate-50 shadow-2xl ring-1 ring-slate-900/10 dark:bg-slate-950 dark:ring-slate-700" role="dialog" aria-modal="true">
+                <button wire:click="closeTask" class="absolute right-3 top-3 z-10 flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-200" title="Cerrar (Esc)">
+                    <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <span class="hidden sm:inline">Cerrar</span>
+                </button>
+                <livewire:tasks.show :task="$this->openedTask" :modal="true" :key="'task-modal-'.$openTaskId" />
+            </div>
+        </div>
     @endif
 
     <livewire:tasks.create />
