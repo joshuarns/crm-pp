@@ -51,6 +51,37 @@ class ProjectTypesTest extends TestCase
         $this->assertNull($type->tasks[0]['duration']);
     }
 
+    public function test_stage_description_is_saved_edited_and_copied_to_project(): void
+    {
+        $user = $this->userWithRole('coordinador');
+
+        $component = Volt::actingAs($user)->test('settings.project-types')
+            ->call('create')
+            ->set('name', 'Página web')
+            ->set('newStage', "Cotización\nDiseño")
+            ->call('addStage')
+            ->set('stages.0.description', '  Enviar propuesta con alcance y precio  ')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $type = ProjectTemplate::sole();
+        $this->assertSame('Enviar propuesta con alcance y precio', $type->tasks[0]['description']);
+        $this->assertNull($type->tasks[1]['description']);
+
+        $component->call('edit', $type->id)
+            ->assertSet('stages.0.description', 'Enviar propuesta con alcance y precio')
+            ->set('stages.1.description', 'Home y secciones interiores')
+            ->call('save');
+
+        $project = Project::factory()->for(Client::factory())->create();
+        $type->fresh()->applyTo($project);
+
+        $this->assertSame(
+            ['Enviar propuesta con alcance y precio', 'Home y secciones interiores'],
+            $project->tasks()->stageOrder()->pluck('description')->all(),
+        );
+    }
+
     public function test_stages_are_unlimited(): void
     {
         Volt::actingAs($this->userWithRole('coordinador'))->test('settings.project-types')

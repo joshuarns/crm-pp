@@ -63,7 +63,7 @@ new #[Layout('layouts.app')] class extends Component
 
             unset($item['due_offset']);
 
-            return [...$item, 'title' => (string) ($item['title'] ?? ''), 'duration' => $duration === null ? '' : (string) $duration];
+            return [...$item, 'title' => (string) ($item['title'] ?? ''), 'description' => (string) ($item['description'] ?? ''), 'duration' => $duration === null ? '' : (string) $duration];
         }, $type->tasks ?? []);
         $this->showForm = true;
     }
@@ -80,7 +80,7 @@ new #[Layout('layouts.app')] class extends Component
             ->map(fn (string $title) => mb_strtoupper(mb_substr($title, 0, 1)).mb_substr($title, 1));
 
         foreach ($titles as $title) {
-            $this->stages[] = ['title' => mb_substr($title, 0, 255), 'duration' => ''];
+            $this->stages[] = ['title' => mb_substr($title, 0, 255), 'description' => '', 'duration' => ''];
         }
 
         $this->newStage = '';
@@ -115,6 +115,7 @@ new #[Layout('layouts.app')] class extends Component
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'stages' => ['required', 'array', 'min:1'],
             'stages.*.title' => ['required', 'string', 'max:255'],
+            'stages.*.description' => ['nullable', 'string', 'max:2000'],
             'stages.*.duration' => ['nullable', 'integer', 'between:0,365'],
         ], [
             'stages.required' => 'Agrega al menos una etapa.',
@@ -122,11 +123,12 @@ new #[Layout('layouts.app')] class extends Component
             'stages.*.title.required' => 'Cada etapa necesita un nombre.',
             'stages.*.duration.integer' => 'La duración debe ser un número de días.',
             'stages.*.duration.between' => 'La duración debe estar entre 0 y 365 días.',
+            'stages.*.description.max' => 'La descripción de la etapa es muy larga (máx. 2000 caracteres).',
         ], ['name' => 'nombre']);
 
         $tasks = array_map(fn (array $stage) => [
             'title' => trim((string) $stage['title']),
-            'description' => $stage['description'] ?? null,
+            'description' => trim((string) ($stage['description'] ?? '')) ?: null,
             'type' => $stage['type'] ?? 'task',
             'priority' => $stage['priority'] ?? 'medium',
             'duration' => ($stage['duration'] ?? '') === '' || $stage['duration'] === null ? null : (int) $stage['duration'],
@@ -235,17 +237,22 @@ new #[Layout('layouts.app')] class extends Component
                 @if ($stages)
                     <ol class="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
                         @foreach ($stages as $i => $stage)
-                            <li wire:key="stage-{{ $i }}-{{ md5($stage['title'] ?? '') }}" class="flex items-center gap-2 px-3 py-2">
-                                <span class="w-6 shrink-0 text-right text-xs font-semibold text-muted">{{ $i + 1 }}.</span>
-                                <input type="text" wire:model="stages.{{ $i }}.title" class="input flex-1 py-1.5" aria-label="Nombre de la etapa {{ $i + 1 }}">
-                                <label class="flex shrink-0 items-center gap-1.5 text-xs text-muted" title="Cuántos días toma esta etapa (opcional)">
+                            <li wire:key="stage-{{ $i }}-{{ md5($stage['title'] ?? '') }}" class="flex items-start gap-2 px-3 py-2">
+                                <span class="mt-2 w-6 shrink-0 text-right text-xs font-semibold text-muted">{{ $i + 1 }}.</span>
+                                <div class="min-w-0 flex-1 space-y-1.5">
+                                    <input type="text" wire:model="stages.{{ $i }}.title" class="input py-1.5" aria-label="Nombre de la etapa {{ $i + 1 }}">
+                                    <textarea wire:model="stages.{{ $i }}.description" rows="1" class="textarea resize-none overflow-hidden py-1.5 text-sm"
+                                              placeholder="Descripción (opcional): qué incluye, entregables, notas…" aria-label="Descripción de la etapa {{ $i + 1 }}"
+                                              x-data x-init="$el.style.height = $el.scrollHeight + 'px'" @input="$el.style.height = 'auto'; $el.style.height = $el.scrollHeight + 'px'"></textarea>
+                                </div>
+                                <label class="mt-0.5 flex shrink-0 items-center gap-1.5 text-xs text-muted" title="Cuántos días toma esta etapa (opcional)">
                                     <input type="number" min="0" max="365" wire:model.live.debounce.400ms="stages.{{ $i }}.duration" class="input w-16 py-1.5 text-center" placeholder="—" aria-label="Días de la etapa {{ $i + 1 }}">
                                     días
                                 </label>
                                 @if (! empty($stage['subtasks']))
                                     <span class="badge-neutral shrink-0" title="{{ implode(', ', $stage['subtasks']) }}">{{ count($stage['subtasks']) }} pasos</span>
                                 @endif
-                                <div class="flex shrink-0 items-center">
+                                <div class="mt-1 flex shrink-0 items-center">
                                     <button type="button" wire:click="moveStage({{ $i }}, -1)" @disabled($i === 0) class="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-800" title="Subir">
                                         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
                                     </button>
@@ -258,6 +265,7 @@ new #[Layout('layouts.app')] class extends Component
                                 </div>
                             </li>
                             @error("stages.$i.title") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
+                            @error("stages.$i.description") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
                             @error("stages.$i.duration") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
                         @endforeach
                     </ol>
