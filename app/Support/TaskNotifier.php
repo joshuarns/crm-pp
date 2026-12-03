@@ -26,6 +26,27 @@ class TaskNotifier
     }
 
     /**
+     * Al terminar una etapa, avisa al responsable de la siguiente etapa
+     * abierta del proyecto (en el orden en que se crearon) que ya le toca.
+     */
+    public static function stageCompleted(Task $task): void
+    {
+        $next = Task::query()
+            ->where('project_id', $task->project_id)
+            ->where('number', '>', $task->number)
+            ->open()
+            ->orderBy('number')
+            ->with('assignee')
+            ->first();
+
+        $assignee = $next?->assignee;
+
+        if ($assignee && $assignee->active && $assignee->id !== auth()->id()) {
+            $assignee->notify(new TaskNotification($next, TaskNotification::YOUR_TURN, auth()->user(), $task->title));
+        }
+    }
+
+    /**
      * Menciones (@Nombre) reciben «te mencionó»; responsable, quien creó la
      * tarea y quienes ya comentaron reciben «comentó».
      */

@@ -88,6 +88,10 @@ class Task extends Model
             if ($task->wasChanged('status')) {
                 $from = TaskStatus::tryFrom((string) $task->getRawOriginal('status'))?->label();
                 $task->logEvent("cambió el estado de «{$from}» a «{$task->status->label()}»");
+
+                if ($task->status === TaskStatus::Done) {
+                    TaskNotifier::stageCompleted($task);
+                }
             }
 
             if ($task->wasChanged('assignee_id')) {

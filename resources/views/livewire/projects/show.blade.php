@@ -17,8 +17,8 @@ new #[Layout('layouts.app')] class extends Component
 {
     public Project $project;
 
-    #[Url(as: 'vista', except: 'tablero')]
-    public string $view = 'tablero';
+    #[Url(as: 'vista', except: 'etapas')]
+    public string $view = 'etapas';
 
     #[Url(as: 'q', except: '')]
     public string $search = '';
@@ -100,6 +100,61 @@ new #[Layout('layouts.app')] class extends Component
             ->orderBy('position')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * Todas las etapas (tareas) del proyecto en el orden en que se crearon.
+     *
+     * @return Collection<int, Task>
+     */
+    #[Computed]
+    public function stages(): Collection
+    {
+        return $this->project->tasks()
+            ->with('assignee')
+            ->withCount(['subtasks', 'subtasks as done_subtasks_count' => fn ($query) => $query->where('done', true)])
+            ->orderBy('number')
+            ->get();
+    }
+
+    /**
+     * Marca o desmarca una etapa como terminada. Al terminarla se avisa
+     * al responsable de la siguiente etapa.
+     */
+    public function toggleDone(int $taskId): void
+    {
+        $this->authorize('tasks.manage');
+
+        $task = $this->project->tasks()->findOrFail($taskId);
+        $done = $task->status !== TaskStatus::Done;
+        $task->update(['status' => $done ? TaskStatus::Done : TaskStatus::Todo]);
+
+        unset($this->stages, $this->tasks, $this->stats);
+        $this->dispatch('toast', message: $done ? "«{$task->title}» terminada." : "«{$task->title}» reabierta.");
+    }
+
+    public function assignStage(int $taskId, string $userId): void
+    {
+        $this->authorize('tasks.manage');
+
+        $task = $this->project->tasks()->findOrFail($taskId);
+        $assigneeId = $userId === '' ? null : User::where('active', true)->findOrFail((int) $userId)->id;
+        $task->update(['assignee_id' => $assigneeId]);
+
+        unset($this->stages, $this->tasks);
+        $this->dispatch('toast', message: $assigneeId ? "Asignada a {$task->assignee()->first()->name}. Le llegó un aviso." : 'Etapa sin responsable.');
+    }
+
+    public function setStageDue(int $taskId, string $date): void
+    {
+        $this->authorize('tasks.manage');
+
+        abort_unless($date === '' || (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && strtotime($date) !== false), 422);
+
+        $task = $this->project->tasks()->findOrFail($taskId);
+        $task->update(['due_on' => $date === '' ? null : $date]);
+
+        unset($this->stages, $this->tasks, $this->stats);
     }
 
     /**
@@ -229,6 +284,7 @@ new #[Layout('layouts.app')] class extends Component
 
     {{-- Barra de filtros y vista --}}
     <div class="mb-4 flex flex-wrap items-center gap-2">
+        @if ($view !== 'etapas')
         <div class="relative">
             <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M21 21l-4.3-4.3M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/></svg>
             <input type="search" wire:model.live.debounce.300ms="search" placeholder="Buscar tarea o {{ $project->key }}-12" class="input w-60 pl-9">
@@ -250,9 +306,10 @@ new #[Layout('layouts.app')] class extends Component
         @if ($search !== '' || $assignee !== '' || $priority !== '')
             <button wire:click="clearFilters" class="btn-ghost btn-sm">Limpiar</button>
         @endif
+        @endif
 
         <div class="ml-auto inline-flex rounded-lg border border-slate-300 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
-            @foreach (['tablero' => 'Tablero', 'lista' => 'Lista'] as $value => $label)
+            @foreach (['etapas' => 'Etapas', 'tablero' => 'Tablero', 'lista' => 'Lista'] as $value => $label)
                 <button wire:click="$set('view', '{{ $value }}')"
                         class="rounded-md px-3 py-1.5 text-sm font-medium {{ $view === $value ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300' }}">
                     {{ $label }}
@@ -261,7 +318,120 @@ new #[Layout('layouts.app')] class extends Component
         </div>
     </div>
 
-    @if ($view === 'tablero')
+    @if ($view === 'etapas')
+        {{-- Etapas: lista en orden, con palomita, responsable y fecha --}}
+        @php($stages = $this->stages)
+        @php($current = $stages->first(fn ($stage) => $stage->status !== TaskStatus::Done))
+        @php($stats = $this->stats)
+        @php($canManage = auth()->user()->can('tasks.manage'))
+
+        <div class="card mb-4 p-5">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <p class="text-sm font-medium text-slate-500 dark:text-slate-400">Avance del proyecto</p>
+                    <p class="mt-0.5 text-2xl font-bold text-slate-900 dark:text-white">
+                        {{ $stats['progress'] }}%
+                        <span class="text-base font-medium text-muted">· {{ $stats['done'] }} de {{ $stats['total'] }} etapas terminadas</span>
+                    </p>
+                </div>
+                @if ($current)
+                    <p class="text-sm text-slate-600 dark:text-slate-300">
+                        Etapa actual: <span class="font-semibold text-slate-900 dark:text-white">{{ $current->title }}</span>
+                        @if ($current->assignee) · {{ $current->assignee->name }} @endif
+                    </p>
+                @elseif ($stats['total'] > 0)
+                    <p class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">¡Todas las etapas están terminadas! 🎉</p>
+                @endif
+            </div>
+            <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div class="h-full rounded-full bg-emerald-500 transition-all duration-500" style="width: {{ $stats['progress'] }}%"></div>
+            </div>
+        </div>
+
+        @if ($stages->isEmpty())
+            <div class="card p-10 text-center">
+                <p class="text-sm text-muted">Este proyecto aún no tiene etapas.</p>
+                @can('tasks.manage')
+                    <button wire:click="$dispatch('open-task-create')" class="btn-primary mt-4">Agregar la primera etapa</button>
+                @endcan
+            </div>
+        @else
+            <ol class="card divide-y divide-slate-100 dark:divide-slate-800">
+                @foreach ($stages as $stage)
+                    @php($isDone = $stage->status === TaskStatus::Done)
+                    @php($isCurrent = $current && $current->id === $stage->id)
+                    <li wire:key="stage-{{ $stage->id }}"
+                        class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap {{ $isCurrent ? 'bg-brand-50/70 dark:bg-brand-950/30' : '' }}">
+                        {{-- Palomita --}}
+                        <button type="button" wire:click="toggleDone({{ $stage->id }})" @disabled(! $canManage)
+                                title="{{ $isDone ? 'Marcar como pendiente' : 'Marcar como terminada' }}"
+                                class="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 transition
+                                       {{ $isDone ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 text-transparent hover:border-emerald-500 hover:text-emerald-500 dark:border-slate-600' }}
+                                       disabled:cursor-default">
+                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        </button>
+
+                        {{-- Nombre --}}
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-semibold text-muted">{{ $loop->iteration }}.</span>
+                                <a href="{{ route('tasks.show', $stage) }}" wire:navigate
+                                   class="truncate font-medium hover:text-brand-700 dark:hover:text-brand-300 {{ $isDone ? 'text-slate-400 line-through dark:text-slate-500' : 'text-slate-900 dark:text-slate-100' }}">{{ $stage->title }}</a>
+                                @if ($isCurrent)
+                                    <span class="badge-brand shrink-0">Etapa actual</span>
+                                @elseif (! $isDone && in_array($stage->status, [TaskStatus::InProgress, TaskStatus::Review], true))
+                                    <span class="{{ $stage->status->badge() }} shrink-0">{{ $stage->status->label() }}</span>
+                                @endif
+                            </div>
+                            <p class="mt-0.5 pl-5 text-xs text-muted">
+                                @if ($isDone && $stage->completed_at)
+                                    Terminada el {{ $stage->completed_at->translatedFormat('d M Y') }}
+                                @elseif ($stage->subtasks_count)
+                                    {{ $stage->done_subtasks_count }}/{{ $stage->subtasks_count }} pasos
+                                @else
+                                    <a href="{{ route('tasks.show', $stage) }}" wire:navigate class="hover:underline">Abrir para ver detalles, archivos y comentarios</a>
+                                @endif
+                            </p>
+                        </div>
+
+                        {{-- Responsable --}}
+                        <div class="w-full sm:w-52">
+                            @if ($canManage && ! $isDone)
+                                <select wire:change="assignStage({{ $stage->id }}, $event.target.value)" aria-label="Responsable de {{ $stage->title }}"
+                                        class="select py-1.5 text-sm {{ $stage->assignee_id ? '' : 'text-slate-400' }}">
+                                    <option value="">Sin responsable</option>
+                                    @foreach ($this->users as $user)
+                                        <option value="{{ $user->id }}" @selected($stage->assignee_id === $user->id)>{{ $user->name }}</option>
+                                    @endforeach
+                                </select>
+                            @elseif ($stage->assignee)
+                                <span class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                                    <span class="grid h-6 w-6 place-items-center rounded-full bg-brand-600 text-[10px] font-semibold text-white">{{ $stage->assignee->initials() }}</span>
+                                    {{ $stage->assignee->name }}
+                                </span>
+                            @else
+                                <span class="text-sm text-muted">Sin responsable</span>
+                            @endif
+                        </div>
+
+                        {{-- Fecha límite --}}
+                        <div class="w-full sm:w-40">
+                            @if ($canManage && ! $isDone)
+                                <input type="date" value="{{ $stage->due_on?->toDateString() }}" aria-label="Fecha límite de {{ $stage->title }}"
+                                       wire:change="setStageDue({{ $stage->id }}, $event.target.value)"
+                                       class="input py-1.5 text-sm {{ $stage->isOverdue() ? 'border-red-300 text-red-600 dark:border-red-800 dark:text-red-400' : '' }}">
+                            @else
+                                <span class="text-sm {{ $stage->isOverdue() ? 'font-semibold text-red-600' : 'text-muted' }}">{{ $stage->due_on?->translatedFormat('d M Y') ?? 'Sin fecha' }}</span>
+                            @endif
+                        </div>
+                    </li>
+                @endforeach
+            </ol>
+            @can('tasks.manage')
+                <button wire:click="$dispatch('open-task-create')" class="btn-ghost btn-sm mt-3">+ Agregar etapa</button>
+            @endcan
+        @endif
+    @elseif ($view === 'tablero')
         {{-- Tablero Kanban: arrastrar y soltar entre columnas --}}
         <div class="flex gap-4 overflow-x-auto pb-4"
              x-data="{

@@ -8,7 +8,7 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Aviso dentro del sistema (campana) sobre una tarea.
- * Tipos: assigned, comment, mention, due_soon, overdue.
+ * Tipos: assigned, comment, mention, due_soon, overdue, your_turn.
  */
 class TaskNotification extends Notification
 {
@@ -21,6 +21,9 @@ class TaskNotification extends Notification
     public const DUE_SOON = 'due_soon';
 
     public const OVERDUE = 'overdue';
+
+    /** Terminaron la etapa anterior: ya puede empezar la suya. */
+    public const YOUR_TURN = 'your_turn';
 
     public function __construct(
         public Task $task,
@@ -73,6 +76,7 @@ class TaskNotification extends Notification
             self::MENTION => "{$actor} te mencionó en {$task}",
             self::DUE_SOON => "{$task} vence mañana",
             self::OVERDUE => "{$task} está vencida",
+            self::YOUR_TURN => "Te toca: {$task}. {$actor} terminó la etapa anterior",
             default => $task,
         };
     }
