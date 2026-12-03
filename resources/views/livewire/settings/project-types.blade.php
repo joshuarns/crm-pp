@@ -104,7 +104,7 @@ new #[Layout('layouts.app')] class extends Component
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'stages' => ['required', 'array', 'min:1', 'max:100'],
+            'stages' => ['required', 'array', 'min:1'],
             'stages.*.title' => ['required', 'string', 'max:255'],
             'stages.*.due_offset' => ['nullable', 'integer', 'between:-3650,3650'],
         ], [
@@ -192,7 +192,7 @@ new #[Layout('layouts.app')] class extends Component
 <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-            <p class="eyebrow">Ajustes</p>
+            <p class="eyebrow">Trabajo</p>
             <h2 class="mt-1 text-2xl font-bold text-slate-900 dark:text-white">Tipos de proyecto</h2>
             <p class="text-sm text-muted">Define cada tipo de servicio y sus etapas. Al crear un proyecto de ese tipo, las etapas se precargan como tareas.</p>
         </div>
@@ -209,33 +209,25 @@ new #[Layout('layouts.app')] class extends Component
             <h3 class="font-semibold text-slate-800 dark:text-slate-100">{{ $editingId ? 'Editar tipo de proyecto' : 'Nuevo tipo de proyecto' }}</h3>
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
-                <div class="sm:col-span-5">
-                    <label class="label">Tipo de proyecto</label>
+                <div class="sm:col-span-6">
+                    <label class="label">Nombre del tipo de proyecto</label>
                     <input type="text" wire:model="name" class="input" placeholder="Ej. Página web">
                     @error('name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
-                <div>
-                    <label class="label">Color</label>
-                    <input type="color" wire:model="color" class="h-10 w-full rounded border-slate-300 dark:border-slate-700">
-                </div>
                 <div class="sm:col-span-6">
-                    <label class="label">Cuándo usarlo</label>
+                    <label class="label">Descripción</label>
                     <textarea wire:model="description" rows="2" class="textarea" placeholder="Ej. Sitio nuevo o rediseño"></textarea>
                 </div>
             </div>
 
             <div>
-                <label class="label">Etapas que se precargan</label>
+                <label class="label">Etapas <span class="font-normal text-muted">({{ count($stages) }})</span></label>
                 @if ($stages)
                     <ol class="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
                         @foreach ($stages as $i => $stage)
                             <li wire:key="stage-{{ $i }}-{{ md5($stage['title'] ?? '') }}" class="flex items-center gap-2 px-3 py-2">
                                 <span class="w-6 shrink-0 text-right text-xs font-semibold text-muted">{{ $i + 1 }}.</span>
                                 <input type="text" wire:model="stages.{{ $i }}.title" class="input flex-1 py-1.5" aria-label="Nombre de la etapa {{ $i + 1 }}">
-                                <label class="flex shrink-0 items-center gap-1 text-xs text-muted" title="Días desde el inicio del proyecto para su fecha límite (opcional)">
-                                    Día
-                                    <input type="number" wire:model="stages.{{ $i }}.due_offset" class="input w-20 py-1.5" placeholder="—" aria-label="Días desde el inicio, etapa {{ $i + 1 }}">
-                                </label>
                                 @if (! empty($stage['subtasks']))
                                     <span class="badge-neutral shrink-0" title="{{ implode(', ', $stage['subtasks']) }}">{{ count($stage['subtasks']) }} subtareas</span>
                                 @endif
@@ -252,7 +244,6 @@ new #[Layout('layouts.app')] class extends Component
                                 </div>
                             </li>
                             @error("stages.$i.title") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
-                            @error("stages.$i.due_offset") <li class="px-3 pb-2 text-xs text-red-600">{{ $message }}</li> @enderror
                         @endforeach
                     </ol>
                 @endif
@@ -263,7 +254,7 @@ new #[Layout('layouts.app')] class extends Component
                     <button type="button" wire:click="addStage" class="btn-secondary">Agregar</button>
                 </div>
                 @error('stages') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
-                <p class="mt-1 text-xs text-muted">«Día» es opcional: la fecha límite de la etapa será el inicio del proyecto más esos días.</p>
+                <p class="mt-1 text-xs text-muted">Agrega todas las etapas que necesites. Al crear un proyecto de este tipo, cada etapa se vuelve una tarea que puedes asignar a un colaborador.</p>
             </div>
 
             <div class="flex gap-2">
@@ -278,8 +269,8 @@ new #[Layout('layouts.app')] class extends Component
             <thead class="surface-muted">
                 <tr class="text-left text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     <th class="px-4 py-3">Tipo de proyecto</th>
-                    <th class="px-4 py-3">Cuándo usarlo</th>
-                    <th class="px-4 py-3">Etapas que se precargan</th>
+                    <th class="px-4 py-3">Descripción</th>
+                    <th class="px-4 py-3">Etapas</th>
                     <th class="w-32 px-4 py-3"></th>
                 </tr>
             </thead>
@@ -288,10 +279,9 @@ new #[Layout('layouts.app')] class extends Component
                     <tr wire:key="type-{{ $type->id }}" class="align-top">
                         <td class="px-4 py-3">
                             <div class="flex items-center gap-2">
-                                <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ $type->color }}"></span>
                                 <span class="font-semibold text-slate-900 dark:text-slate-100">{{ $type->name }}</span>
                             </div>
-                            <p class="mt-0.5 pl-4 text-xs text-muted">{{ $type->projects_count }} {{ $type->projects_count === 1 ? 'proyecto' : 'proyectos' }}</p>
+                            <p class="mt-0.5 text-xs text-muted">{{ $type->taskCount() }} {{ $type->taskCount() === 1 ? 'etapa' : 'etapas' }} · {{ $type->projects_count }} {{ $type->projects_count === 1 ? 'proyecto' : 'proyectos' }}</p>
                         </td>
                         <td class="px-4 py-3 text-slate-600 dark:text-slate-400">{{ $type->description ?: '—' }}</td>
                         <td class="px-4 py-3 text-slate-700 dark:text-slate-300">{{ implode(' → ', $type->stageTitles()) }}</td>

@@ -331,7 +331,10 @@ new #[Layout('layouts.app')] class extends Component
                 <div class="flex items-center justify-between gap-3">
                     <h3 class="font-semibold text-slate-800 dark:text-slate-100">Proyectos</h3>
                     @can('projects.manage')
-                        <a href="{{ route('projects.index', ['cliente' => $client->id]) }}" wire:navigate class="text-sm font-medium text-brand-600 hover:text-brand-800 dark:text-brand-400">Administrar proyectos</a>
+                        <a href="{{ route('projects.index', ['cliente' => $client->id, 'nuevo' => 1]) }}" wire:navigate class="btn-primary btn-sm">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                            Nuevo proyecto
+                        </a>
                     @endcan
                 </div>
                 <ul class="mt-4 space-y-2">

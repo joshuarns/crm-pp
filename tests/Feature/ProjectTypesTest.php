@@ -51,6 +51,33 @@ class ProjectTypesTest extends TestCase
         $this->assertNull($type->tasks[0]['due_offset']);
     }
 
+    public function test_stages_are_unlimited(): void
+    {
+        Volt::actingAs($this->userWithRole('coordinador'))->test('settings.project-types')
+            ->call('create')
+            ->set('name', 'Proyecto largo')
+            ->set('newStage', implode("\n", array_map(fn ($i) => "Etapa {$i}", range(1, 150))))
+            ->call('addStage')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertCount(150, ProjectTemplate::sole()->tasks);
+    }
+
+    public function test_new_project_button_from_company_opens_form_with_company(): void
+    {
+        $user = $this->userWithRole('coordinador');
+        $client = Client::factory()->create(['name' => 'Mantelek']);
+        ProjectTemplate::create(['name' => 'SEO', 'tasks' => [['title' => 'Auditoría'], ['title' => 'Reporte']]]);
+
+        $this->actingAs($user)->get(route('clients.show', $client))
+            ->assertSee(route('projects.index', ['cliente' => $client->id, 'nuevo' => 1]));
+
+        $this->actingAs($user)->get(route('projects.index', ['cliente' => $client->id, 'nuevo' => 1]))
+            ->assertOk()
+            ->assertSee(['Nuevo proyecto', 'Tipo de proyecto', 'SEO']);
+    }
+
     public function test_validation_requires_name_and_stages(): void
     {
         Volt::actingAs($this->userWithRole('coordinador'))->test('settings.project-types')

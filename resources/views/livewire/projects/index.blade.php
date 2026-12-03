@@ -45,6 +45,14 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $template_id = '';
 
+    public function mount(): void
+    {
+        // Desde la ficha de una empresa: abre el formulario con la empresa ya elegida.
+        if (request()->boolean('nuevo') && auth()->user()->can('projects.manage')) {
+            $this->create();
+        }
+    }
+
     /**
      * @return Collection<int, ProjectTemplate>
      */
@@ -244,10 +252,10 @@ new #[Layout('layouts.app')] class extends Component
                         </select>
                         @if ($template_id !== '' && ($selectedType = $this->templates->firstWhere('id', (int) $template_id)))
                             <p class="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-                                <span class="font-semibold">Etapas que se precargan:</span> {{ implode(' → ', $selectedType->stageTitles()) }}
+                                <span class="font-semibold">{{ count($selectedType->stageTitles()) }} etapas que se precargan:</span> {{ implode(' → ', $selectedType->stageTitles()) }}
                             </p>
                         @endif
-                        <p class="mt-1 text-xs text-muted">Las etapas se crean como tareas. Sus fechas límite se calculan desde la fecha de inicio (o desde hoy).
+                        <p class="mt-1 text-xs text-muted">Cada etapa se crea como tarea en el tablero del proyecto, lista para asignarla a un colaborador.
                             @can('projects.manage') <a href="{{ route('settings.project-types') }}" wire:navigate class="underline">Administrar tipos</a>@endcan
                         </p>
                         @error('template_id') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror

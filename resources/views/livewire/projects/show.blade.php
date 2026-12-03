@@ -424,12 +424,12 @@ new #[Layout('layouts.app')] class extends Component
                     </p>
                 </div>
                 <div>
-                    <label class="label">Tipo de proyecto</label>
+                    <label class="label">Nombre del tipo de proyecto</label>
                     <input type="text" wire:model="template_name" class="input" autofocus>
                     @error('template_name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                 </div>
                 <div>
-                    <label class="label">Cuándo usarlo <span class="font-normal text-muted">(opcional)</span></label>
+                    <label class="label">Descripción <span class="font-normal text-muted">(opcional)</span></label>
                     <textarea wire:model="template_description" rows="2" class="textarea" placeholder="Ej. Sitio web de 5 secciones con blog"></textarea>
                 </div>
                 <div class="flex justify-end gap-2">

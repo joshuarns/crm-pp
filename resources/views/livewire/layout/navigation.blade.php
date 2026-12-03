@@ -66,6 +66,13 @@ new class extends Component
             Empresas
         </a>
 
+        @can('projects.manage')
+            <a href="{{ route('settings.project-types') }}" wire:navigate class="nav-link {{ request()->routeIs('settings.project-types') ? 'nav-link-active' : '' }}">
+                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h4v4H4zM4 14h4v4H4zM12 8h8M12 16h8"/></svg>
+                Tipos de proyecto
+            </a>
+        @endcan
+
         @php($recentProjects = \App\Models\Project::where('status', \App\Enums\ProjectStatus::Active)->with('client')->orderBy('name')->limit(8)->get())
         @if ($recentProjects->isNotEmpty())
             <p class="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Proyectos activos</p>
@@ -79,14 +86,8 @@ new class extends Component
             @endforeach
         @endif
 
-        @canany(['users.manage', 'settings.manage', 'projects.manage'])
+        @canany(['users.manage', 'settings.manage'])
             <p class="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Ajustes</p>
-            @can('projects.manage')
-                <a href="{{ route('settings.project-types') }}" wire:navigate class="nav-link {{ request()->routeIs('settings.project-types') ? 'nav-link-active' : '' }}">
-                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h4v4H4zM4 14h4v4H4zM12 8h8M12 16h8"/></svg>
-                    Tipos de proyecto
-                </a>
-            @endcan
             @can('users.manage')
                 <a href="{{ route('users.index') }}" wire:navigate class="nav-link {{ request()->routeIs('users.*') ? 'nav-link-active' : '' }}">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.4-1.8M9 20H4v-2a3 3 0 015.4-1.8M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
