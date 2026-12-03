@@ -4,6 +4,7 @@ use App\Enums\ProjectStatus;
 use App\Enums\TaskStatus;
 use App\Models\Client;
 use App\Models\Project;
+use App\Models\ProjectTemplate;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -38,6 +39,38 @@ new #[Layout('layouts.app')] class extends Component
     public string $starts_on = '';
 
     public string $due_on = '';
+
+    public string $template_id = '';
+
+    /**
+     * @return Collection<int, ProjectTemplate>
+     */
+    #[Computed]
+    public function templates(): Collection
+    {
+        return ProjectTemplate::orderBy('name')->get();
+    }
+
+    public function updatedTemplateId(string $value): void
+    {
+        $template = $value !== '' ? ProjectTemplate::find($value) : null;
+
+        if ($template) {
+            $this->color = $template->color;
+            $this->description = $this->description ?: (string) $template->description;
+        }
+    }
+
+    public function deleteTemplate(int $id): void
+    {
+        $this->authorize('projects.manage');
+
+        $template = ProjectTemplate::findOrFail($id);
+        $template->delete();
+
+        unset($this->templates);
+        $this->dispatch('toast', message: "Plantilla «{$template->name}» eliminada.");
+    }
 
     /**
      * @return Collection<int, Client>
@@ -121,6 +154,7 @@ new #[Layout('layouts.app')] class extends Component
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'starts_on' => ['nullable', 'date'],
             'due_on' => ['nullable', 'date', 'after_or_equal:starts_on'],
+            'template_id' => ['nullable', Rule::exists('project_templates', 'id')],
         ], [
             'key.regex' => 'La clave solo puede tener letras y números, sin espacios.',
             'key.unique' => 'Ya hay otro proyecto con esa clave.',
@@ -136,13 +170,21 @@ new #[Layout('layouts.app')] class extends Component
             return;
         }
 
+        $templateId = $data['template_id'] ?? null;
+        unset($data['template_id']);
+
         $project = Project::create($data);
+
+        if ($templateId && ! $this->editingId) {
+            $count = ProjectTemplate::findOrFail($templateId)->applyTo($project);
+            session()->flash('status', "Proyecto creado con {$count} ".($count === 1 ? 'tarea' : 'tareas').' de la plantilla.');
+        }
         $this->redirectRoute('projects.show', $project, navigate: true);
     }
 
     private function resetForm(): void
     {
-        $this->reset(['showForm', 'editingId', 'client_id', 'name', 'key', 'description', 'starts_on', 'due_on']);
+        $this->reset(['showForm', 'editingId', 'client_id', 'name', 'key', 'description', 'starts_on', 'due_on', 'template_id']);
         $this->status = ProjectStatus::Active->value;
         $this->color = '#4f46e5';
         $this->resetErrorBag();
@@ -191,6 +233,19 @@ new #[Layout('layouts.app')] class extends Component
                 </p>
             @endif
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                @if (! $editingId && $this->templates->isNotEmpty())
+                    <div class="sm:col-span-6">
+                        <label class="label">Plantilla</label>
+                        <select wire:model.live="template_id" class="select">
+                            <option value="">Proyecto en blanco</option>
+                            @foreach ($this->templates as $template)
+                                <option value="{{ $template->id }}">{{ $template->name }} ({{ $template->taskCount() }} {{ $template->taskCount() === 1 ? 'tarea' : 'tareas' }})</option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1 text-xs text-muted">Copia las tareas y subtareas de la plantilla. Las fechas límite se calculan a partir de la fecha de inicio (o de hoy).</p>
+                        @error('template_id') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                    </div>
+                @endif
                 <div class="sm:col-span-2">
                     <label class="label">Empresa</label>
                     <select wire:model="client_id" class="select">
@@ -301,4 +356,30 @@ new #[Layout('layouts.app')] class extends Component
             </div>
         @endforelse
     </div>
+
+    {{-- Plantillas --}}
+    @can('projects.manage')
+        <section class="mt-10">
+            <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-500">Plantillas de proyecto</h3>
+            @if ($this->templates->isEmpty())
+                <p class="mt-2 text-sm text-muted">Aún no hay plantillas. Abre un proyecto y usa «Guardar como plantilla» para reutilizar sus tareas.</p>
+            @else
+                <div class="card mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                    @foreach ($this->templates as $template)
+                        <div wire:key="template-{{ $template->id }}" class="flex items-center gap-3 px-4 py-3">
+                            <span class="h-2.5 w-2.5 shrink-0 rounded-sm" style="background: {{ $template->color }}"></span>
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{{ $template->name }}</p>
+                                <p class="truncate text-xs text-muted">{{ $template->taskCount() }} {{ $template->taskCount() === 1 ? 'tarea' : 'tareas' }}{{ $template->description ? ' · '.$template->description : '' }}</p>
+                            </div>
+                            <button wire:click="deleteTemplate({{ $template->id }})" wire:confirm="¿Eliminar la plantilla «{{ $template->name }}»? Los proyectos creados con ella no cambian."
+                                    class="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40" title="Eliminar plantilla">
+                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-8 0l1 12a1 1 0 001 1h6a1 1 0 001-1l1-12"/></svg>
+                            </button>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </section>
+    @endcan
 </div>

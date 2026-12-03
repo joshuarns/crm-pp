@@ -3,6 +3,7 @@
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Models\Project;
+use App\Models\ProjectTemplate;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -27,6 +28,37 @@ new #[Layout('layouts.app')] class extends Component
 
     #[Url(as: 'prioridad', except: '')]
     public string $priority = '';
+
+    public bool $showTemplateForm = false;
+
+    public string $template_name = '';
+
+    public string $template_description = '';
+
+    public function openTemplateForm(): void
+    {
+        $this->authorize('projects.manage');
+
+        $this->resetErrorBag();
+        $this->template_name = $this->project->name;
+        $this->template_description = '';
+        $this->showTemplateForm = true;
+    }
+
+    public function saveAsTemplate(): void
+    {
+        $this->authorize('projects.manage');
+
+        $this->validate([
+            'template_name' => ['required', 'string', 'max:255'],
+            'template_description' => ['nullable', 'string', 'max:1000'],
+        ], [], ['template_name' => 'nombre']);
+
+        $template = ProjectTemplate::fromProject($this->project, trim($this->template_name), trim($this->template_description) ?: null);
+
+        $this->showTemplateForm = false;
+        $this->dispatch('toast', message: "Plantilla «{$template->name}» guardada con {$template->taskCount()} tareas.");
+    }
 
     public function mount(Project $project): void
     {
@@ -173,6 +205,12 @@ new #[Layout('layouts.app')] class extends Component
                     <p class="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{{ $stats['overdue'] }} vencidas</p>
                 @endif
             </div>
+            @can('projects.manage')
+                <button wire:click="openTemplateForm" class="btn-secondary" title="Reutilizar las tareas de este proyecto en otros">
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                    <span class="hidden md:inline">Guardar como plantilla</span>
+                </button>
+            @endcan
             @can('tasks.manage')
                 <button wire:click="$dispatch('open-task-create')" class="btn-primary">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -370,4 +408,32 @@ new #[Layout('layouts.app')] class extends Component
     @endif
 
     <livewire:tasks.create :project-id="$project->id" />
+
+    {{-- Guardar como plantilla --}}
+    @if ($showTemplateForm)
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="$set('showTemplateForm', false)"></div>
+            <form wire:submit="saveAsTemplate" class="card relative w-full max-w-md space-y-4 p-6">
+                <div>
+                    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Guardar como plantilla</h3>
+                    <p class="mt-1 text-sm text-muted">
+                        Se guardan las {{ $this->stats['total'] }} tareas con sus subtareas, tipo y prioridad. Las fechas se guardan como días desde el inicio del proyecto; los responsables y estados no se copian.
+                    </p>
+                </div>
+                <div>
+                    <label class="label">Nombre de la plantilla</label>
+                    <input type="text" wire:model="template_name" class="input" autofocus>
+                    @error('template_name') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="label">Descripción <span class="font-normal text-muted">(opcional)</span></label>
+                    <textarea wire:model="template_description" rows="2" class="textarea" placeholder="Ej. Sitio web de 5 secciones con blog"></textarea>
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button type="button" wire:click="$set('showTemplateForm', false)" class="btn-ghost">Cancelar</button>
+                    <button type="submit" class="btn-primary">Guardar plantilla</button>
+                </div>
+            </form>
+        </div>
+    @endif
 </div>
