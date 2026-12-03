@@ -25,6 +25,13 @@ new class extends Component
 
     {{-- Navegación --}}
     <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <button type="button" @click="$dispatch('open-search'); sidebarOpen = false"
+                class="mb-2 flex w-full items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm text-slate-400 ring-1 ring-white/10 transition hover:bg-white/10 hover:text-slate-200">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/></svg>
+            Buscar…
+            <kbd class="ml-auto rounded border border-white/10 px-1.5 text-[10px] font-medium text-slate-500">Ctrl K</kbd>
+        </button>
+
         <p class="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Trabajo</p>
 
         <a href="{{ route('dashboard') }}" wire:navigate class="nav-link {{ request()->routeIs('dashboard') ? 'nav-link-active' : '' }}">
