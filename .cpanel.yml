@@ -10,8 +10,11 @@ deployment:
     - export DEPLOYPATH=/home/proyectopublicit/proyectos.proyectopublicitario.com
     - export PHP=/opt/cpanel/ea-php83/root/usr/bin/php
     # --- Código de la aplicación ---
-    - /bin/mkdir -p $DEPLOYPATH/bootstrap/cache $DEPLOYPATH/public
-    - /bin/cp -R app config database resources routes $DEPLOYPATH/
+    # Se reemplazan las carpetas de código completas para que no queden archivos
+    # que ya se eliminaron del repositorio. En database/ solo se tocan las
+    # subcarpetas de código (nunca un posible database.sqlite).
+    - /bin/mkdir -p $DEPLOYPATH/bootstrap/cache $DEPLOYPATH/public $DEPLOYPATH/database
+    - /bin/rm -rf $DEPLOYPATH/app $DEPLOYPATH/config $DEPLOYPATH/resources $DEPLOYPATH/routes $DEPLOYPATH/database/migrations $DEPLOYPATH/database/factories $DEPLOYPATH/database/seeders && /bin/cp -R app config resources routes $DEPLOYPATH/ && /bin/cp -R database/migrations database/factories database/seeders $DEPLOYPATH/database/
     - /bin/cp bootstrap/app.php bootstrap/providers.php $DEPLOYPATH/bootstrap/
     - /bin/cp composer.json composer.lock artisan .env.example $DEPLOYPATH/
     # --- storage: solo se crea la estructura la primera vez (no pisa logs ni archivos) ---
