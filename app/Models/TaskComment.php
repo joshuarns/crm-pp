@@ -2,12 +2,18 @@
 
 namespace App\Models;
 
+use App\Support\TaskNotifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TaskComment extends Model
 {
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        static::created(fn (TaskComment $comment) => TaskNotifier::commented($comment));
+    }
 
     public function task(): BelongsTo
     {

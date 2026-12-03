@@ -94,6 +94,7 @@ new #[Layout('layouts.guest')] class extends Component
             <div class="mt-3 flex flex-wrap gap-2">
                 @foreach ([
                     'Administrador' => 'admin@demo.test',
+                    'Colaborador' => 'colaborador@demo.test',
                 ] as $label => $email)
                     <button type="button" wire:click="loginAs('{{ $email }}')"
                             class="rounded-lg border border-[#4f46e5]/40 px-3 py-1.5 text-sm font-medium text-[#4338ca] transition hover:bg-[#4f46e5]/10">

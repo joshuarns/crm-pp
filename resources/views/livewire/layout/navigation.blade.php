@@ -87,6 +87,7 @@ new class extends Component
     {{-- Pie: notificaciones, tema y usuario --}}
     <div class="shrink-0 border-t border-white/10 p-3">
         <div class="mb-2 flex items-center gap-2 px-1">
+            <livewire:notifications.bell />
             <button type="button"
                     @click="document.documentElement.classList.toggle('dark'); localStorage.setItem('theme', document.documentElement.classList.contains('dark') ? 'dark' : 'light')"
                     class="ml-auto rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Cambiar tema">

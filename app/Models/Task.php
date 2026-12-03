@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
+use App\Support\TaskNotifier;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -71,6 +72,10 @@ class Task extends Model
 
         static::created(function (Task $task) {
             $task->logEvent('creó la tarea');
+
+            if ($task->assignee_id) {
+                TaskNotifier::assigned($task);
+            }
         });
 
         static::updating(function (Task $task) {
@@ -88,6 +93,7 @@ class Task extends Model
             if ($task->wasChanged('assignee_id')) {
                 $name = $task->assignee()->first()?->name;
                 $task->logEvent($name ? "asignó la tarea a {$name}" : 'quitó el responsable');
+                TaskNotifier::assigned($task);
             }
 
             if ($task->wasChanged('priority')) {

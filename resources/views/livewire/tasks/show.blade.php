@@ -6,6 +6,7 @@ use App\Enums\TaskType;
 use App\Models\Task;
 use App\Models\TaskAttachment;
 use App\Models\User;
+use App\Support\TaskNotifier;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -51,6 +52,9 @@ new #[Layout('layouts.app')] class extends Component
     {
         $this->task = $task->load(['project.client', 'reporter']);
         $this->fillFromTask();
+
+        // Al abrir la tarea, sus avisos pendientes quedan leídos.
+        auth()->user()->unreadNotifications()->where('data->task_id', $task->id)->update(['read_at' => now()]);
     }
 
     /**
@@ -60,6 +64,17 @@ new #[Layout('layouts.app')] class extends Component
     public function users(): Collection
     {
         return User::where('active', true)->orderBy('name')->get();
+    }
+
+    /**
+     * Nombres de todo el equipo, para resaltar menciones en los comentarios.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function mentionNames(): array
+    {
+        return User::pluck('name')->all();
     }
 
     /**
@@ -486,7 +501,7 @@ new #[Layout('layouts.app')] class extends Component
                                             <button wire:click="deleteComment({{ $item['id'] }})" wire:confirm="¿Eliminar este comentario?" class="ml-auto text-muted hover:text-red-600">Eliminar</button>
                                         @endif
                                     </div>
-                                    <div class="mt-1 whitespace-pre-line rounded-lg surface-muted px-3 py-2 text-sm text-slate-700 dark:text-slate-200">{{ $item['text'] }}</div>
+                                    <div class="mt-1 whitespace-pre-line rounded-lg surface-muted px-3 py-2 text-sm text-slate-700 dark:text-slate-200">{!! TaskNotifier::highlightMentions($item['text'], $this->mentionNames) !!}</div>
                                 @else
                                     <p class="pt-1.5 text-sm text-muted">
                                         <span class="font-medium text-slate-700 dark:text-slate-300">{{ $item['user']?->name ?? 'Sistema' }}</span>
@@ -504,12 +519,26 @@ new #[Layout('layouts.app')] class extends Component
                 @can('tasks.manage')
                     <form wire:submit="addComment" class="mt-6 flex gap-3 border-t border-slate-100 pt-5 dark:border-slate-800">
                         <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-600 text-[11px] font-semibold text-white">{{ auth()->user()->initials() }}</span>
-                        <div class="flex-1">
-                            <textarea wire:model="comment" rows="3" class="textarea" placeholder="Escribe un comentario…"
-                                      @keydown.meta.enter="$wire.addComment()" @keydown.ctrl.enter="$wire.addComment()"></textarea>
+                        <div class="relative flex-1" x-data="mentions(@js($this->users->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'initials' => $u->initials()])->values()))">
+                            <textarea wire:model="comment" x-ref="textarea" rows="3" class="textarea" placeholder="Escribe un comentario… Usa @ para mencionar"
+                                      @input="onInput($event)" @keydown="onKeydown($event)" @click="onInput($event)" @blur="setTimeout(() => close(), 150)"
+                                      @keydown.meta.enter="if (!open) $wire.addComment()" @keydown.ctrl.enter="if (!open) $wire.addComment()"></textarea>
+                            <ul x-show="open" x-cloak
+                                class="absolute left-0 top-full z-20 mt-1 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                                <template x-for="(user, index) in results" :key="user.id">
+                                    <li>
+                                        <button type="button" @mousedown.prevent="select(user)" @mouseenter="active = index"
+                                                :class="index === active ? 'bg-brand-50 text-brand-800 dark:bg-brand-500/20 dark:text-brand-200' : 'text-slate-700 dark:text-slate-200'"
+                                                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm">
+                                            <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-600 text-[10px] font-semibold text-white" x-text="user.initials"></span>
+                                            <span class="truncate" x-text="user.name"></span>
+                                        </button>
+                                    </li>
+                                </template>
+                            </ul>
                             @error('comment') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                             <div class="mt-2 flex items-center justify-between">
-                                <span class="text-xs text-muted">⌘/Ctrl + Enter para enviar</span>
+                                <span class="text-xs text-muted">@ para mencionar · ⌘/Ctrl + Enter para enviar</span>
                                 <button type="submit" class="btn-primary btn-sm">Comentar</button>
                             </div>
                         </div>
