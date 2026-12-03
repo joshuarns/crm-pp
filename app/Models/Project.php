@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -28,6 +29,16 @@ class Project extends Model
             'starts_on' => 'date',
             'due_on' => 'date',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Las tareas se borran en cascada en la BD; aquí se borran sus archivos adjuntos.
+        static::deleting(function (Project $project) {
+            foreach ($project->tasks()->pluck('id') as $taskId) {
+                Storage::disk('local')->deleteDirectory(TaskAttachment::directoryFor($taskId));
+            }
+        });
     }
 
     public function client(): BelongsTo

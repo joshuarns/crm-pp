@@ -45,6 +45,53 @@ new #[Layout('layouts.app')] class extends Component
 
     public string $template_id = '';
 
+    public ?int $deletingId = null;
+
+    public string $deleteConfirm = '';
+
+    public function confirmDelete(int $id): void
+    {
+        $this->authorize('projects.manage');
+
+        $this->deletingId = Project::findOrFail($id)->id;
+        $this->deleteConfirm = '';
+        $this->resetErrorBag('deleteConfirm');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->reset('deletingId', 'deleteConfirm');
+    }
+
+    /**
+     * Elimina el proyecto con sus tareas, comentarios, historial y adjuntos.
+     * Se confirma escribiendo la clave del proyecto.
+     */
+    public function destroy(): void
+    {
+        $this->authorize('projects.manage');
+
+        $project = Project::findOrFail($this->deletingId);
+        $this->resetErrorBag('deleteConfirm');
+
+        if (mb_strtoupper(trim($this->deleteConfirm)) !== $project->key) {
+            $this->addError('deleteConfirm', 'La clave no coincide. Escríbela para confirmar.');
+
+            return;
+        }
+
+        $name = $project->name;
+        $project->delete();
+
+        if ($this->editingId === $project->id) {
+            $this->resetForm();
+        }
+
+        $this->reset('deletingId', 'deleteConfirm');
+        unset($this->groups);
+        $this->dispatch('toast', message: "Proyecto «{$name}» eliminado.");
+    }
+
     public function mount(): void
     {
         // Desde la ficha de una empresa: abre el formulario con la empresa ya elegida.
@@ -311,6 +358,9 @@ new #[Layout('layouts.app')] class extends Component
             <div class="flex gap-2">
                 <button type="submit" class="btn-primary">{{ $editingId ? 'Guardar' : 'Crear y abrir tablero' }}</button>
                 <button type="button" wire:click="cancel" class="btn-ghost">Cancelar</button>
+                @if ($editingId)
+                    <button type="button" wire:click="confirmDelete({{ $editingId }})" class="btn-ghost ml-auto text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">Eliminar proyecto</button>
+                @endif
             </div>
         </form>
     @endif
@@ -362,9 +412,14 @@ new #[Layout('layouts.app')] class extends Component
                                 </div>
                             </a>
                             @can('projects.manage')
-                                <button wire:click="edit({{ $project->id }})" class="absolute right-3 bottom-3 hidden rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 group-hover:block dark:hover:bg-slate-800" title="Editar proyecto">
-                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.2 5.2l3.6 3.6M4 20l4.5-1 10.3-10.3a2.5 2.5 0 00-3.5-3.5L5 15.5 4 20z"/></svg>
-                                </button>
+                                <div class="absolute bottom-3 right-3 flex gap-0.5">
+                                    <button wire:click="edit({{ $project->id }})" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" title="Editar proyecto">
+                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.2 5.2l3.6 3.6M4 20l4.5-1 10.3-10.3a2.5 2.5 0 00-3.5-3.5L5 15.5 4 20z"/></svg>
+                                    </button>
+                                    <button wire:click="confirmDelete({{ $project->id }})" class="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40" title="Eliminar proyecto">
+                                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-8 0l1 12a1 1 0 001 1h6a1 1 0 001-1l1-12"/></svg>
+                                    </button>
+                                </div>
                             @endcan
                         </div>
                     @endforeach
@@ -377,4 +432,34 @@ new #[Layout('layouts.app')] class extends Component
         @endforelse
     </div>
 
+    {{-- Modal: eliminar proyecto (escribir la clave para confirmar) --}}
+    @if ($deletingId)
+        @php($del = Project::withCount('tasks')->find($deletingId))
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" wire:click="cancelDelete"></div>
+            <div class="relative w-full max-w-md card p-6">
+                <div class="flex items-center gap-3">
+                    <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.3 4.3L2.6 18a1.5 1.5 0 001.3 2.2h16.2a1.5 1.5 0 001.3-2.2L13.7 4.3a1.5 1.5 0 00-2.6 0z"/></svg>
+                    </span>
+                    <h3 class="text-lg font-bold text-slate-900 dark:text-white">Eliminar proyecto</h3>
+                </div>
+                <p class="mt-3 text-sm text-slate-600 dark:text-slate-300">
+                    Vas a eliminar <strong>{{ $del?->name }}</strong> junto con sus <strong>{{ $del?->tasks_count }}</strong>
+                    {{ $del?->tasks_count === 1 ? 'tarea' : 'tareas' }} (con comentarios, archivos e historial).
+                    <span class="font-medium text-red-600 dark:text-red-400">Esta acción no se puede deshacer.</span>
+                    Si solo quieres sacarlo de la lista, mejor cámbialo a «Terminado».
+                </p>
+                <div class="mt-4">
+                    <label class="label">Escribe la clave «{{ $del?->key }}» para confirmar</label>
+                    <input type="text" wire:model="deleteConfirm" class="input uppercase" autocomplete="off" wire:keydown.enter="destroy">
+                    @error('deleteConfirm') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                <div class="mt-5 flex justify-end gap-2">
+                    <button type="button" wire:click="cancelDelete" class="btn-secondary">Cancelar</button>
+                    <button type="button" wire:click="destroy" class="btn-danger">Eliminar definitivamente</button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
