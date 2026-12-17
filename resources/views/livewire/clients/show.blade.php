@@ -237,6 +237,60 @@ new #[Layout('layouts.app')] class extends Component
         $this->resetErrorBag();
     }
 
+    // --- Botón de WhatsApp ---
+
+    public bool $editingWhatsapp = false;
+
+    public string $whatsapp_number = '';
+
+    public string $whatsapp_label = '';
+
+    public string $whatsapp_message = '';
+
+    public string $whatsapp_onclick = '';
+
+    public function editWhatsapp(): void
+    {
+        $this->authorize('clients.manage');
+
+        $this->whatsapp_number = (string) $this->client->whatsapp_number;
+        $this->whatsapp_label = (string) $this->client->whatsapp_label;
+        $this->whatsapp_message = (string) $this->client->whatsapp_message;
+        $this->whatsapp_onclick = (string) $this->client->whatsapp_onclick;
+        $this->resetErrorBag();
+        $this->editingWhatsapp = true;
+    }
+
+    public function saveWhatsapp(): void
+    {
+        $this->authorize('clients.manage');
+
+        // Si pegan el código con <script>…</script> u «onclick="…"», se deja solo el JavaScript.
+        $code = trim(preg_replace('#</?script[^>]*>#i', '', $this->whatsapp_onclick));
+        if (preg_match('/^onclick\s*=\s*(["\'])(.*)\1$/is', $code, $match)) {
+            $code = trim($match[2]);
+        }
+        $this->whatsapp_onclick = $code;
+
+        $data = $this->validate([
+            'whatsapp_number' => ['nullable', 'string', 'max:25', 'regex:/^[\d\s()+.-]*$/'],
+            'whatsapp_label' => ['nullable', 'string', 'max:80'],
+            'whatsapp_message' => ['nullable', 'string', 'max:500'],
+            'whatsapp_onclick' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'whatsapp_number.regex' => 'Escribe solo el número (dígitos, espacios, + o guiones).',
+        ], [
+            'whatsapp_number' => 'número de WhatsApp',
+            'whatsapp_label' => 'texto del botón',
+            'whatsapp_message' => 'mensaje inicial',
+            'whatsapp_onclick' => 'código al dar clic',
+        ]);
+
+        $this->client->update(array_map(fn ($value) => trim((string) $value) ?: null, $data));
+        $this->editingWhatsapp = false;
+        $this->dispatch('toast', message: 'Botón de WhatsApp guardado.');
+    }
+
     // --- Enlaces ---
 
     public function saveLink(): void
@@ -360,6 +414,66 @@ new #[Layout('layouts.app')] class extends Component
                     @endforelse
                 </ul>
             </div>
+
+            {{-- Botón de WhatsApp para su web --}}
+            <div class="card p-6" id="whatsapp">
+                <div class="flex items-center justify-between gap-3">
+                    <h3 class="font-semibold text-slate-800 dark:text-slate-100">Botón de WhatsApp</h3>
+                    @if ($canManage && ! $editingWhatsapp)
+                        <button wire:click="editWhatsapp" class="text-sm font-medium text-brand-700 hover:underline dark:text-brand-300">{{ $client->whatsapp_number ? 'Editar' : 'Configurar' }}</button>
+                    @endif
+                </div>
+
+                @if ($editingWhatsapp)
+                    <form wire:submit="saveWhatsapp" class="mt-3 space-y-3">
+                        <div>
+                            <label class="label">Número de WhatsApp</label>
+                            <input type="text" wire:model="whatsapp_number" class="input" placeholder="55 1234 5678 o +52 1 55 1234 5678">
+                            @error('whatsapp_number') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="label">Texto del botón</label>
+                            <input type="text" wire:model="whatsapp_label" maxlength="80" class="input" placeholder="Contactar por WhatsApp">
+                        </div>
+                        <div>
+                            <label class="label">Mensaje inicial <span class="font-normal text-muted">(opcional)</span></label>
+                            <input type="text" wire:model="whatsapp_message" maxlength="500" class="input" placeholder="Hola, quiero información">
+                        </div>
+                        <div>
+                            <label class="label">Código al dar clic <span class="font-normal text-muted">(opcional)</span></label>
+                            <textarea wire:model="whatsapp_onclick" rows="4" spellcheck="false" class="textarea font-mono text-xs"
+                                      placeholder="gtag('event', 'conversion', {'send_to': 'AW-XXXXXXXXX/XXXXXXXX', 'value': 1.0, 'currency': 'MXN'});"></textarea>
+                            @error('whatsapp_onclick') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                            <p class="mt-1 text-xs text-muted">Se inserta en el <code>onclick</code> del botón: por ejemplo, la conversión de Google Ads o un evento de Analytics/GTM. La web debe tener cargado su código de Google (gtag o GTM).</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="submit" class="btn-primary btn-sm">Guardar</button>
+                            <button type="button" wire:click="$set('editingWhatsapp', false)" class="btn-ghost btn-sm">Cancelar</button>
+                        </div>
+                    </form>
+                @elseif ($html = $client->whatsappButtonHtml())
+                    <p class="mt-2 text-sm text-slate-700 dark:text-slate-300">
+                        <a href="{{ $client->whatsappUrl() }}" target="_blank" rel="noopener noreferrer" class="font-medium text-emerald-600 hover:underline dark:text-emerald-400">{{ $client->whatsapp_number }}</a>
+                        @if ($client->whatsapp_onclick)
+                            <span class="badge-success ml-1">Con conversión</span>
+                        @else
+                            <span class="badge-neutral ml-1">Sin código de clic</span>
+                        @endif
+                    </p>
+                    <div x-data="{ copied: false }" class="mt-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-600 dark:text-slate-400">Código para pegar en la web</span>
+                            <button type="button" class="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+                                    @click="navigator.clipboard.writeText($refs.code.innerText); copied = true; setTimeout(() => copied = false, 1500)"
+                                    x-text="copied ? '¡Copiado!' : 'Copiar'">Copiar</button>
+                        </div>
+                        <pre x-ref="code" class="mt-1 overflow-x-auto whitespace-pre rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{{ $html }}</pre>
+                    </div>
+                @else
+                    <p class="mt-2 text-sm text-muted">Configura el número y el código de conversión; aquí se genera el botón listo para pegar en su web.</p>
+                @endif
+            </div>
+
 
             {{-- Actividad reciente --}}
             <div class="card p-6">

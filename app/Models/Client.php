@@ -57,6 +57,55 @@ class Client extends Model
     }
 
     /**
+     * Enlace wa.me con el número solo en dígitos (10 dígitos = México, se antepone 52).
+     */
+    public function whatsappUrl(): ?string
+    {
+        $digits = preg_replace('/\D/', '', (string) $this->whatsapp_number);
+
+        if ($digits === '') {
+            return null;
+        }
+
+        if (strlen($digits) === 10) {
+            $digits = '52'.$digits;
+        }
+
+        $url = 'https://wa.me/'.$digits;
+
+        return $this->whatsapp_message ? $url.'?text='.rawurlencode($this->whatsapp_message) : $url;
+    }
+
+    /**
+     * Código HTML del botón para pegar en la web, con el código de clic dentro del onclick.
+     */
+    public function whatsappButtonHtml(): ?string
+    {
+        $url = $this->whatsappUrl();
+
+        if (! $url) {
+            return null;
+        }
+
+        $lines = [
+            '<a href="'.e($url).'"',
+            '   target="_blank"',
+            '   rel="noopener noreferrer"',
+        ];
+
+        if (filled($this->whatsapp_onclick)) {
+            // Comillas simples quedan tal cual; las dobles, & y < > se escapan para no romper el atributo.
+            $lines[] = '   onclick="'.htmlspecialchars(trim($this->whatsapp_onclick), ENT_COMPAT | ENT_HTML5, 'UTF-8').'"';
+        }
+
+        $lines[array_key_last($lines)] .= '>';
+        $lines[] = '   '.e($this->whatsapp_label ?: 'Contactar por WhatsApp');
+        $lines[] = '</a>';
+
+        return implode("\n", $lines);
+    }
+
+    /**
      * Iniciales para el avatar (máx. 2 letras).
      */
     public function initials(): string
